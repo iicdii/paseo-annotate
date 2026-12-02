@@ -1,0 +1,202 @@
+/*
+ * Everything this plugin assumes about Paseo's own DOM. Paseo has no plugin API
+ * for chat text selection, so these selectors are the contract; when a Paseo
+ * release renames one, this file is the place to fix.
+ *
+ * Checked against Paseo 0.18.2 (desktop, Electron 44).
+ *
+ * `hostMarkdown`, `nearestUnique` and the palette come from paseo-quote by
+ * Chechulin Serhii (MIT), https://github.com/keefeere/paseo-quote.
+ */
+
+declare const document: any;
+declare const window: any;
+declare const DataTransfer: any;
+declare const ClipboardEvent: any;
+
+/** One chat transcript. Inactive tabs keep theirs mounted with `display: none`. */
+export const CHAT_SCROLL = '[data-testid="agent-chat-scroll"]';
+/** A chat row, positioned by the virtualized list. Its id survives re-renders. */
+export const MESSAGE_ROW = "[data-message-id]";
+export const MESSAGE_ID_ATTRIBUTE = "data-message-id";
+/** The rendered Markdown of an assistant reply, inside a row. */
+export const ASSISTANT_MESSAGE = '[data-testid="assistant-message"]';
+/** A split-view pane; its tab row names the agent whose chat it shows. */
+const PANE = '[data-testid^="workspace-pane-"]';
+const ACTIVE_AGENT_TAB = '[data-testid^="workspace-tab-agent_"][aria-selected="true"]';
+const AGENT_TAB_PREFIX = "workspace-tab-agent_";
+/** The open button of a plugin attachment chip above the message box. Its X is a sibling. */
+export const PLUGIN_CHIP = '[data-testid="composer-plugin-resource-attachment-pill"]';
+/** The virtualized list's position of a row. */
+export const ROW_INDEX_ATTRIBUTE = "data-index";
+/** Markdown serialization hints on rendered assistant messages. */
+const CODE_BLOCK = '[data-paseo-markdown-tag="pre"]';
+const CODE_SPAN = '[data-paseo-markdown-tag="code"]';
+const CODE_LANGUAGE_ATTRIBUTE = "data-paseo-markdown-language";
+
+const ELEMENT_NODE = 1;
+
+export function isWeb(): boolean {
+  return typeof document !== "undefined" && typeof window !== "undefined" && Boolean(document.body);
+}
+
+export function elementOf(node: any): any | null {
+  if (!node) return null;
+  return node.nodeType === ELEMENT_NODE ? node : node.parentElement;
+}
+
+export function isVisible(element: any): boolean {
+  return Boolean(element) && element.getClientRects().length > 0;
+}
+
+/** The reply a node belongs to: its row and the rendered Markdown inside it. */
+export function replyOf(node: any): { row: any; root: any; messageId: string } | null {
+  const element = elementOf(node);
+  const row = element?.closest(MESSAGE_ROW);
+  const root = element?.closest(ASSISTANT_MESSAGE);
+  if (!row || !root || !row.contains(root)) return null;
+  const messageId = row.getAttribute(MESSAGE_ID_ATTRIBUTE);
+  return messageId ? { row, root, messageId } : null;
+}
+
+/** The visible rendered reply with this row id in this agent's chat, if it is mounted. */
+export function findReply(messageId: string, agentId: string): { row: any; root: any } | null {
+  const rows = document.querySelectorAll(`[${MESSAGE_ID_ATTRIBUTE}="${window.CSS.escape(messageId)}"]`);
+  for (const row of Array.from(rows) as any[]) {
+    if (!isVisible(row) || agentIdFor(row) !== agentId) continue;
+    const root = row.querySelector(ASSISTANT_MESSAGE);
+    if (root) return { row, root };
+  }
+  return null;
+}
+
+/** The row's list position, or null when the list does not expose one. */
+export function rowIndexOf(row: any): number | null {
+  const value = Number.parseInt(row?.getAttribute(ROW_INDEX_ATTRIBUTE) ?? "", 10);
+  return Number.isInteger(value) ? value : null;
+}
+
+/** The visible chat transcript in the same pane as `element`. */
+export function chatScrollFor(element: any): any | null {
+  return nearestUnique(element, CHAT_SCROLL);
+}
+
+/** The agent of the pane holding keyboard focus, if it shows a chat. */
+export function focusedAgentId(): string | null {
+  const active = document.activeElement;
+  return active && active !== document.body ? agentIdFor(active) : null;
+}
+
+/** The agent whose chat shows `element`, read from the pane's selected tab. */
+export function agentIdFor(element: any): string | null {
+  return agentIdOf(nearestUnique(element, ACTIVE_AGENT_TAB));
+}
+
+/** Agents whose chat is on screen, one per visible pane. */
+export function visibleAgentIds(): string[] {
+  const ids: string[] = [];
+  for (const tab of Array.from(document.querySelectorAll(ACTIVE_AGENT_TAB)) as any[]) {
+    const id = isVisible(tab) ? agentIdOf(tab) : null;
+    if (id && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
+/**
+ * The first visible match walking up from `from`, stopping at its pane. Two
+ * visible matches at the same level mean two chats share it: no answer beats a
+ * wrong one.
+ */
+function nearestUnique(from: any, selector: string): any | null {
+  for (let node = from?.parentElement; node; node = node.parentElement) {
+    const visible = (Array.from(node.querySelectorAll(selector)) as any[]).filter(isVisible);
+    if (visible.length === 1) return visible[0];
+    if (visible.length > 1 || node.matches(PANE)) return null;
+  }
+  return null;
+}
+
+function agentIdOf(tab: any | null): string | null {
+  const testId: string | null | undefined = tab?.getAttribute("data-testid");
+  return testId?.startsWith(AGENT_TAB_PREFIX) ? testId.slice(AGENT_TAB_PREFIX.length) || null : null;
+}
+
+/** Set when the whole selection sits in one code block or code span. */
+export function codeOf(range: any): { language: string | null } | null {
+  const common = elementOf(range.commonAncestorContainer);
+  const block = common?.closest(CODE_BLOCK) ?? null;
+  if (!block && !common?.closest(CODE_SPAN)) return null;
+  return { language: block?.getAttribute(CODE_LANGUAGE_ATTRIBUTE) ?? null };
+}
+
+/**
+ * The selection as Markdown, from the host's own copy handler. A synthetic copy
+ * event with a private DataTransfer runs that handler without touching the
+ * system clipboard. Selections the handler does not own come back null.
+ */
+export function hostMarkdown(target: any): string | null {
+  if (typeof ClipboardEvent === "undefined" || typeof DataTransfer === "undefined") return null;
+  try {
+    const clipboardData = new DataTransfer();
+    const event = new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData });
+    target.dispatchEvent(event);
+    if (!event.defaultPrevented) return null;
+    const text: string = clipboardData.getData("text/plain");
+    return text.trim() ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Colors, read from the chat itself so popups follow every theme.
+
+type Rgba = [number, number, number, number];
+
+function parseColor(value: string): Rgba | null {
+  const match = /rgba?\(([^)]+)\)/.exec(value);
+  if (!match) return null;
+  const parts = match[1]!.split(/[\s,/]+/).filter(Boolean).map(Number);
+  if (parts.length < 3 || parts.some((part) => Number.isNaN(part))) return null;
+  return [parts[0]!, parts[1]!, parts[2]!, parts[3] ?? 1];
+}
+
+function css([r, g, b]: Rgba, alpha = 1): string {
+  return `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${alpha})`;
+}
+
+function mix(a: Rgba, b: Rgba, amount: number): Rgba {
+  return [a[0] + (b[0] - a[0]) * amount, a[1] + (b[1] - a[1]) * amount, a[2] + (b[2] - a[2]) * amount, 1];
+}
+
+function luminance([r, g, b]: Rgba): number {
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+}
+
+/** CSS custom properties for popups placed over `anchor`. */
+export function paletteFor(anchor: any): Array<[string, string]> {
+  const style = window.getComputedStyle(anchor);
+  const foreground = parseColor(style.color) ?? [220, 220, 220, 1];
+  let background: Rgba | null = null;
+  for (let node = anchor; node && !background; node = node.parentElement) {
+    const color = parseColor(window.getComputedStyle(node).backgroundColor);
+    if (color && color[3] > 0.95) background = color;
+  }
+  background ??= luminance(foreground) > 0.5 ? [24, 24, 27, 1] : [250, 250, 250, 1];
+  const dark = luminance(background) < 0.5;
+  const surface = mix(background, foreground, dark ? 0.07 : 0.025);
+  return [
+    ["--pa-fg", css(foreground)],
+    ["--pa-muted", css(foreground, 0.62)],
+    ["--pa-faint", css(foreground, 0.42)],
+    ["--pa-border", css(foreground, dark ? 0.16 : 0.14)],
+    ["--pa-hover", css(foreground, 0.09)],
+    ["--pa-bg", css(surface)],
+    ["--pa-field", css(background)],
+    ["--pa-primary-fg", css(background)],
+    ["--pa-danger", dark ? "#f87171" : "#dc2626"],
+    ["--pa-shadow", dark ? "0 12px 32px rgba(0, 0, 0, 0.5)" : "0 12px 32px rgba(0, 0, 0, 0.16)"],
+    ["--pa-font", style.fontFamily || "system-ui, sans-serif"],
+    ["--pa-dir", style.direction === "rtl" ? "rtl" : "ltr"],
+  ];
+}

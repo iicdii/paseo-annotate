@@ -1,0 +1,45 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { resources } from "../client/i18n-resources.ts";
+
+type Tree = { readonly [key: string]: string | Tree };
+
+function leaves(tree: Tree, prefix = ""): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [key, value] of Object.entries(tree)) {
+    const path = prefix ? `${prefix}.${key}` : key;
+    if (typeof value === "string") out.set(path, value);
+    else for (const [k, v] of leaves(value, path)) out.set(k, v);
+  }
+  return out;
+}
+
+const placeholders = (text: string) => [...text.matchAll(/\{\{\s*([\w-]+)/g)].map((match) => match[1]).sort();
+
+test("ships the nine Paseo app languages", () => {
+  assert.deepEqual(Object.keys(resources).sort(), ["ar", "en", "es", "fr", "ja", "ko", "pt-BR", "ru", "zh-CN"]);
+});
+
+test("every language has the English keys, non-empty, with the same placeholders", () => {
+  const english = leaves(resources.en);
+  for (const [locale, tree] of Object.entries(resources)) {
+    const local = leaves(tree as Tree);
+    assert.deepEqual([...local.keys()].sort(), [...english.keys()].sort(), `${locale} keys`);
+    for (const [key, value] of local) {
+      assert.ok(value.trim(), `${locale}.${key} is empty`);
+      assert.deepEqual(placeholders(value), placeholders(english.get(key)!), `${locale}.${key} placeholders`);
+    }
+  }
+});
+
+test("UI text avoids the middle dot and em dash", () => {
+  for (const [locale, tree] of Object.entries(resources)) {
+    for (const [key, value] of leaves(tree as Tree)) assert.ok(!/[·—]/.test(value), `${locale}.${key}`);
+  }
+});
+
+test("the SDK accepts the resources", async () => {
+  const { defineTranslations } = await import("@getpaseo/plugin/client");
+  const messages = defineTranslations({ resources });
+  assert.ok(messages.message("source.title"));
+});

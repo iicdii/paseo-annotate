@@ -1,0 +1,31 @@
+Annotate lets you reply to parts of an agent's answer. Select text in a reply, choose Add to chat, and type an optional comment. The passage becomes a chip above the message box, so your own prompt stays clean. Add as many chips as you like, remove any of them with its X, and send them all with your next message.
+
+Annotated text stays highlighted in the reply with a number badge that matches its chip, even after you scroll away and back. Click a chip to jump back to the quoted passage in the reply and briefly flash its highlight. Removing a chip or sending the message clears its highlight.
+
+## What the agent receives
+
+Each chip adds a block after your message:
+
+```
+[Annotation 2]
+> the passage you selected
+Comment: your comment
+```
+
+The format is the same in every app language. Code selections keep a code fence. Formatting such as lists, emphasis and links is kept as Markdown when Paseo can serialize the selection.
+
+## Attaching from earlier replies
+
+The composer's attachment menu gets an Annotation entry. It searches paragraphs of earlier replies, starting with the chat on screen, and attaches the one you pick. These chips carry no number and no comment.
+
+## Data
+
+Selected text and comments go to the agent's provider with your message, like anything else you send. The attachment search reads recent chat history on the daemon. To restore highlights after the app reloads, the app keeps the passage, comment and position of each annotation in local storage for up to seven days. Nothing is sent anywhere else.
+
+## Requirements and limits
+
+- Paseo 0.18.2 or later.
+- Selecting text, highlights and badges work in the desktop and web apps. On iOS and Android, system text selection cannot be extended by plugins, so only the attachment search is available there.
+- Paseo has no plugin API for selecting chat text, so the plugin reads the app's markup. A later Paseo release may need a plugin update.
+- The attachment menu label comes from Paseo and reads "Attach" followed by the source name in every language.
+- The UI is translated into the nine languages the Paseo app ships. Translations other than English and Korean have not been reviewed by native speakers.

@@ -1,0 +1,65 @@
+[English](README.md) | [한국어](README.ko.md)
+
+# Annotate for Paseo
+
+Quote multiple parts of an agent's reply without cluttering your prompt box. Select a passage, click **Add to chat**, add an optional comment, and it attaches as a chip above the input. Quoted passages stay highlighted in the reply with matching number badges.
+
+See [OVERVIEW.md](OVERVIEW.md) for what it does, what the agent receives, and the data it keeps.
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="assets/screenshots/en-1-select.png" alt="Selected text in an agent reply with the Add to chat selection bar" width="100%" />
+      <br />
+      <sub>1. Select text and click Add to chat</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="assets/screenshots/en-2-comment.png" alt="Comment card open below the selected passage while typing a comment" width="100%" />
+      <br />
+      <sub>2. Add an optional comment</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="assets/screenshots/en-3-chips.png" alt="Three highlighted passages with number badges 1, 2, and 3 matching three chips above the message box" width="100%" />
+      <br />
+      <sub>3. Highlights, badges, and chips</sub>
+    </td>
+  </tr>
+</table>
+
+## Install
+
+Requires Paseo 0.18.2 or later. Enable plugins under **Settings → Plugins**, then:
+
+```bash
+paseo plugin install npm:paseo-annotate
+```
+
+## Keys
+
+| Where         | Key          | Effect                   |
+| ------------- | ------------ | ------------------------ |
+| Comment field | Enter        | Add the chip             |
+| Comment field | Shift+Enter  | New line                 |
+| Comment field | Esc          | Cancel                   |
+
+## How it works
+
+- Chips are attachments from the plugin's own attachment source, added with the composer API (`client.composers({ agentId })`, `addAttachment`). The composer owns them: its X removes them and sending clears them.
+- Clicking a chip scrolls the chat back to the quoted passage and briefly flashes its highlight, even when the virtualized list has unmounted that reply.
+- Highlights use the CSS Custom Highlight API, and badges sit in an overlay of their own, so the plugin never edits the chat's DOM. When the virtualized chat list re-renders a reply, the passage is found again from its text and surrounding context.
+- The selection bar and comment field read Paseo's markup. Every selector the plugin relies on is in [`client/dom/host.ts`](client/dom/host.ts).
+- With several connected hosts, the app runs one plugin instance per host. They share one selection bar and one set of highlights through `globalThis`, and each instance answers for the chats of its own host.
+
+## Develop
+
+```bash
+pnpm install
+pnpm typecheck
+pnpm test
+paseo plugin install "$PWD"   # first time
+paseo plugin reload annotate
+```
+
+## License
+
+MIT

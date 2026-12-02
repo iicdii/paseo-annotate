@@ -1,0 +1,166 @@
+# 아키텍처
+
+이 문서는 `paseo-annotate`의 모듈 구성, 데이터 모델, 런타임 경계, 실행 흐름을 설명한다. 주요 설계 결정의 배경과 대안 비교는 [ADR 목록](README.md)에 기록한다.
+
+## 대상 환경과 제약
+
+- 최소 Paseo 버전은 `0.18.2`이다(`paseo-plugin.json`의 `requirements.paseo: ">=0.18.2"`).
+- 선택 막대, 코멘트 카드, 하이라이트, 번호 배지는 데스크톱(Electron)과 웹 앱에서만 동작한다.
+- iOS와 Android에서는 플러그인이 시스템 텍스트 선택 메뉴를 확장할 수 없으므로 DOM 레이어를 모두 끄고 첨부 메뉴의 검색 선택기만 실행한다.
+- 런타임 `dependencies`는 0개로 유지하고, 호스트가 제공하는 모듈과 개발 도구만 `devDependencies`에 둔다.
+
+## 확인한 플랫폼 계약
+
+| 항목 | 내용 |
+| --- | --- |
+| 칩 추가와 삭제 | `client.composers({ agentId })`의 `addAttachment`와 `removeAttachment`를 사용한다. 등록한 첨부 소스만 허용하며, update API는 없다. |
+| 칩 렌더링 | Paseo 앱의 `PluginResourceAttachmentPill`이 소스 아이콘, `item.title`, 부제(`${source.title} ${item.identifier}`), 삭제(X) 버튼을 렌더링한다. |
+| 칩 클릭 | 앱이 `openExternalUrl(item.url)`을 호출하며, 칩 본문(`[data-testid="composer-plugin-resource-attachment-pill"]`)의 `click` 이벤트는 `document` capture 단계까지 전파된다. `paseo-annotate://` 커스텀 스킴은 Paseo 0.18.2 실환경에서 오류 없이 무시된다. |
+| 프롬프트 전송 | 데몬의 `buildAgentPrompt`가 메인 텍스트 블록 뒤에 첨부 블록을 순서대로 붙이고, 각 프로바이더가 `attachment.text`를 전달한다. |
+| 첨부 메뉴 | 첨부 소스를 등록하면 입력창 첨부 메뉴에 검색 선택기가 자동으로 노출된다. 검색 RPC는 `{ query }`만 받으며, 서버 핸들러 문맥은 `{ paseo }`만 제공한다. |
+| 런타임 경계 | `shared/`는 `@getpaseo/plugin` 루트와 `zod`만 import할 수 있다. `defineTranslations`는 `@getpaseo/plugin/client` 전용이다. |
+| 크로스 플랫폼 | 클라이언트 엔트리는 iOS와 Android에서도 실행되므로 `tsconfig.json`에 `"DOM"` 라이브러리를 넣지 않고 `isWeb()`로 가드한다. |
+| 다중 호스트 | 연결된 호스트마다 클라이언트 인스턴스가 별도로 실행된다. `composers({ agentId })`는 자기 호스트에 속한 에이전트만 반환한다. |
+| 채팅 목록 | `LegendList` 기반 가상화 목록이며, 화면 밖 메시지는 언마운트되거나 재활용된다. 메시지 행은 `[data-message-id]`와 순번 속성 `data-index`를, 답변 본문은 `[data-testid="assistant-message"]`를 가진다. |
+
+## 디렉터리 구조
+
+```text
+paseo-plugin.json        플러그인 매니페스트 (id "annotate", 요구 버전, 번역 메타데이터, 미디어)
+package.json             패키지 설정 (name "paseo-annotate", pnpm, 런타임 dependencies 0개)
+OVERVIEW.md              레지스트리 목록 페이지 (기능, 데이터 흐름, 제한 사항)
+index.client.tsx         클라이언트 엔트리 (첨부 소스 등록, DOM 레이어 설치 및 정리)
+index.server.ts          서버 엔트리 (search, reportFocus RPC 핸들러 등록)
+shared/
+  contracts.ts           defineRpc 계약 (annotate.search, annotate.report-focus)
+  format.ts              에이전트 전송 텍스트 포맷, 칩 제목, 마크다운 평문화
+  paragraphs.ts          답변 문단 분리, 문단 해시 키, Paseo 내부 마크업 제거
+client/
+  i18n.ts                defineTranslations 호출
+  i18n-resources.ts      9개 언어 UI 번역 리소스
+  source.ts              defineAttachmentSource 정의 (번역 PluginMessage 사용)
+  anchor.ts              문맥 기반 재앵커링 순수 함수 (captureAnchor, findAnchor)
+  jump-plan.ts           가상화 목록 스크롤 방향, 비율 추정, 칩 번호 파싱 순수 함수
+  store.ts               AnnotationStore(단조 증가 번호, reconcile), AnnotationCache(localStorage)
+  runtime.ts             호스트별 인스턴스 등록, globalThis 공유 코디네이터, 칩 동기화, 포커스 보고
+  dom/
+    host.ts              Paseo 앱 DOM 셀렉터 계약, 호스트 마크다운 복사, 테마 팔레트 추출
+    text.ts              TreeWalker 텍스트 인덱싱, 오프셋 계산, Range 복원
+    selection.ts         선택 감지, 선택 막대, 코멘트 카드 (shadow root + slotted textarea)
+    highlights.ts        CSS Custom Highlight, 번호 배지 오버레이, 재앵커링 루프, 원문 강조
+    jump.ts              칩 클릭 감지, 가상화 목록 탐색 스크롤, 사용자 입력 취소
+server/
+  search.ts              최근 에이전트 타임라인 문단 검색과 포커스 힌트 관리
+test/
+  *.test.ts              node --test 기반 순수 로직 및 번역 검증 테스트
+```
+
+## 데이터 모델
+
+### Annotation과 Anchor
+
+```ts
+interface Anchor {
+  anchorText: string;   // client/dom/text.ts 규칙으로 추출한 렌더 텍스트
+  prefix: string;       // 선택 앞 최대 32자
+  suffix: string;       // 선택 뒤 최대 32자
+  startOffset: number;  // 메시지 텍스트 내 시작 오프셋 (반복 문장 구분)
+}
+
+interface Annotation {
+  id: string;           // crypto.randomUUID(), attachment item.id와 동일
+  owner: string;        // 이 칩을 소유한 호스트 인스턴스 토큰
+  agentId: string;
+  number: number;       // 에이전트별 단조 증가 번호 (칩이 0개면 1부터 다시 시작)
+  messageId: string;    // [data-message-id]
+  rowIndex: number | null; // 캡처 시점 행 순번(data-index), 없으면 null
+  quote: string;        // 에이전트 전송용 원문 (hostMarkdown 우선, 실패 시 평문)
+  code: { language: string | null } | null;
+  comment: string;      // 선택 사항 (빈 문자열 허용)
+  anchor: Anchor;
+  rangeText: string;    // 캡처 시점 range.toString() (기존 Range 유효성 확인용)
+  createdAt: number;
+}
+```
+
+- 컴포저의 `attachments` 목록이 칩 존재 여부의 진실의 원천이다. `AnnotationStore`는 그 위에 번호와 본문 앵커 정보를 유지한다.
+- `AnnotationCache`는 `localStorage`의 단일 키 `paseo-annotate:v1`에 최대 200개 항목을 7일 TTL로 저장한다. 최초 1회 읽은 뒤 메모리에서 유지하고 변경 시에만 기록하며, `localStorage` 접근 오류는 무시한다. `rowIndex`가 없는 예전 캐시 항목은 `null`로 읽는다.
+
+### Attachment Item과 전송 텍스트
+
+본문 선택으로 만든 칩의 attachment item은 다음 형태를 가진다.
+
+```ts
+{
+  id: annotation.id,
+  identifier: String(annotation.number),
+  title: chipTitle(preview),
+  url: `paseo-annotate://annotation/${annotation.id}`,
+  text: formatForAgent(annotation),
+  resourceType: "annotation",
+}
+```
+
+검색 선택기로 만든 칩은 `identifier`에 `"¶"`, `url`에 `paseo-annotate://paragraph/<encodedId>`, `subtitle`에 에이전트 제목(있을 때만)을 넣고, `number: null`로 포맷한다.
+
+에이전트로 전달하는 텍스트(`shared/format.ts`)는 앱 언어와 무관하게 고정된 영어 라벨을 사용한다.
+
+```text
+[Annotation 2]
+> 첫 줄
+> 둘째 줄
+Comment:
+첫 줄 코멘트
+둘째 줄 코멘트
+```
+
+- 번호가 없는 선택기 칩은 헤더를 `[Annotation]`으로 쓴다.
+- 코멘트가 비어 있으면 `Comment:` 줄을 생략한다. 한 줄 코멘트는 `Comment: 내용` 형식으로 쓴다.
+- 여러 줄 코드 선택은 본문 안에서 가장 긴 백틱 연속보다 하나 긴 코드 펜스로 감싸며, 한 줄 코드는 인용된 인라인 코드 스팬으로 감싼다.
+
+## 실행 흐름
+
+### 인용 추가
+
+1. `selectionchange`, `pointerup`, `keyup`에서 선택 범위의 시작과 끝이 같은 `[data-message-id]` 안의 `[data-testid="assistant-message"]`에 속하는지 확인한다.
+2. 활성 에이전트 탭(`workspace-tab-agent_<id>`)에서 `agentId`를 읽고, `globalThis` 공유 코디네이터가 등록된 호스트 인스턴스 중 `client.composers({ agentId }).length > 0`인 소유 인스턴스를 찾는다. 소유 인스턴스가 없으면 막대를 띄우지 않는다.
+3. 선택 범위 위에 shadow root 선택 막대("채팅에 추가", "복사")를 띄운다. 색상은 선택 대상 요소의 `getComputedStyle`에서 추출해 다크 테마와 라이트 테마를 자동으로 따른다.
+4. "채팅에 추가"를 누르면 코멘트 카드가 열리고, 선택 범위는 임시 하이라이트(`paseo-annotate-0-draft`)로 표시된다. 코멘트 입력란은 light DOM `<textarea>`를 shadow 트리에 slot으로 넣어 Paseo 전역 단축키(Esc의 에이전트 중단, Space의 음성 토글)가 입력을 가로채지 않게 한다.
+5. `Enter`로 제출하면(IME 조합 중이거나 `keyCode === 229`이면 무시, `Shift+Enter`는 줄바꿈, `Esc`는 취소) 소유 인스턴스가 `composer.addAttachment`를 호출하고 `store`와 `cache`에 저장한다. 모든 동적 텍스트는 `textContent`와 `setAttribute`로만 주입한다.
+
+### 동기화와 리로드 복원
+
+- 플러그인을 다시 불러오거나 업그레이드할 때 새 번들이 이전 번들보다 먼저 올라온다. 인스턴스가 시작할 때마다 이전 공유 UI를 정리하고 새 번들의 코드로 `AnnotationStore`, `AnnotationCache`, 선택 막대, 하이라이트, 칩 클릭 이동 레이어를 다시 만들며 기존 인용 항목을 새 store로 옮긴다.
+- 각 호스트 인스턴스는 `store`의 에이전트, `cache`의 에이전트, 현재 화면에 보이는 활성 탭 에이전트를 합친 집합에 대해 `client.composers({ agentId })`를 조회한다.
+- 실행 시점은 초기화 직후, `pointerup`과 `Enter` 직후(0ms, 150ms), 그리고 1초 간격 타이머다.
+- 컴포저에서 사라진 칩은 `store`, `cache`, 하이라이트에서 제거한다. `store`에 없지만 `cache`에 존재하는 칩은 리로드 뒤 복원으로 간주해 `store`에 다시 넣고 카운터를 최댓값으로 맞춘다.
+- 선택기에서 붙인 칩은 `cache`에 없으므로 `store`에 넣지 않는다.
+
+### 칩 클릭 이동
+
+- `document` capture 단계의 `click` 리스너가 칩 본문(`[data-testid="composer-plugin-resource-attachment-pill"]`) 클릭을 감지한다. X 버튼은 형제 요소이며 칩 내부에 버튼이 중첩되더라도 무시한다.
+- 칩의 `aria-label`에서 번역된 소스 제목 뒤의 번호를 파싱하고, 같은 pane의 활성 탭으로 `agentId`를 구해 `store`에서 해당 인용을 찾는다.
+- 대상 답변이 마운트되어 있으면 인용 구절이 화면 가운데에 오도록 부드럽게 스크롤하고, 이동이 끝난 뒤 1.2초 동안 `paseo-annotate-0-flash` 하이라이트로 진하게 강조한다. 강조 도중 칩이 삭제되면 강조도 함께 제거한다.
+- 대상 답변이 가상화로 빠져 있으면 저장한 `rowIndex`를 전체 행 수 대비 비율로 환산해 추정 위치로 먼저 이동한 뒤, 행이 다시 그려질 때까지 기다리며 화면 높이의 85%씩 최대 80회 탐색한다. 방향이 바뀌면 단계 크기를 절반씩(최소 30%) 줄이고, 한쪽 끝에 닿으면 반대 방향으로 1회 전환한다.
+- 대화가 맨 아래에 고정되어 있으면 `scrollTop` 변경이 앱에 의해 되돌려지므로, 이동 전마다 위쪽 합성 `WheelEvent`(`deltaY: -120`)를 보내 고정을 푼다. 사용자 입력 취소 리스너(`wheel`, `pointerdown`, `touchstart`, `keydown`)는 `event.isTrusted`가 참인 이벤트만 받아 탐색을 중단한다. 탭 전환으로 스크롤 컨테이너가 숨겨져도 탐색을 중단한다.
+
+### 하이라이트와 번호 배지
+
+- `CSS.highlights.set("paseo-annotate-0", new Highlight(...))`로 텍스트를 강조하고, 스타일 규칙은 `document.head`의 `<style>` 태그 하나로 주입한다.
+- 번호 배지는 `document.body` 아래의 `position: fixed` shadow root 오버레이에 그린다. 위치는 Range 마지막 비어 있지 않은 rect의 끝(LTR은 오른쪽, RTL은 왼쪽)이며, 같은 끝에 겹치는 배지는 옆으로 밀어 배치한다.
+- 배지가 해당 채팅 스크롤 컨테이너(`[data-testid="agent-chat-scroll"]`)의 경계 밖으로 나가거나 비활성 탭(`display: none`)에 있으면 숨긴다.
+- 기존 Range가 DOM에 연결되어 있고 `range.toString() === annotation.rangeText`이면 재탐색을 생략한다. 무효해졌으면 `findReply(messageId, agentId)`로 행을 찾고 `findAnchor`의 4단계 폴백(`prefix+anchor+suffix`, `prefix+anchor`, `anchor+suffix`, `anchor`)으로 Range를 복원한다.
+- `MutationObserver`, `scroll`, `resize`, 1초 갱신 타이머는 표시할 인용이나 작성 중인 draft가 있을 때만 동작하고, 모두 사라지면 즉시 해제한다. `style` 속성 변경은 채팅 스크롤 컨테이너 내부일 때만 갱신을 예약한다.
+
+### 첨부 메뉴 검색 선택기
+
+- 데스크톱 클라이언트는 키보드 포커스(`document.activeElement`)가 있는 pane을 우선하고 그다음 보이는 탭에서 자기 호스트 소속 `agentId`를 찾아 변경 시 `annotate.report-focus` RPC를 보낸다.
+- 서버의 `annotate.search` 핸들러는 최근 갱신된 에이전트 목록을 조회하고, 5분 TTL 내의 포커스 힌트 에이전트를 맨 앞에 둔다.
+- 검색어가 비어 있으면 후보 채팅을 하나씩 순차 조회(`limit: 60`)해 문단이 있는 첫 채팅에서 멈춘다. 첫 채팅의 최근 60개 항목에 문단이 없으면 다른 채팅으로 넘어가기 전에 `limit: 200`으로 한 번 더 조회한다.
+- 검색어가 있으면 모든 후보 채팅의 타임라인을 병렬로 조회(`direction: "tail", limit: 200, projection: "projected"`)해 assistant 메시지에서 `<paseo-...>` 마크업을 제거한 뒤 문단 단위로 나누고, 평문과 마크다운 원문 모두에 대소문자 구분 없이 매칭해 최대 20개를 반환한다.
+
+## 번역과 테스트
+
+- UI 문구는 `client/i18n-resources.ts`에 9개 언어(`en`, `ko`, `ja`, `zh-CN`, `es`, `fr`, `pt-BR`, `ru`, `ar`)로 정의하고, `client/i18n.ts`에서 `defineTranslations`로 검증한다.
+- DOM 선택 막대와 카드는 열릴 때마다 `client.i18n.t`를 호출해 현재 앱 언어를 반영하며, 아랍어(`ar`)를 포함한 RTL 레이아웃에서는 논리 CSS 속성과 방향별 배지 위치를 적용한다.
+- `pnpm typecheck`로 타입과 런타임 경계를 확인하고, `pnpm test`(`node --test`)로 포맷, 문단 분리, 재앵커링, store와 캐시, 번역 리소스를 검증한다.

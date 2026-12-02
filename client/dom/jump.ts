@@ -1,0 +1,204 @@
+import { atEdge, chipNumber, estimateTop, nextDirection } from "../jump-plan";
+import type { Annotation } from "../store";
+import type { HighlightLayer } from "./highlights";
+import { agentIdFor, chatScrollFor, elementOf, findReply, isVisible, PLUGIN_CHIP, ROW_INDEX_ATTRIBUTE, rowIndexOf } from "./host";
+
+/*
+ * Clicking a chip scrolls the chat to the quoted passage and flashes it.
+ *
+ * The chip's own press tries to open its URL; a `paseo-annotate://` URL is
+ * ignored by the app, so this listener only adds the scroll. The chat list is
+ * virtualized: when the reply is not mounted, the list is scrolled in steps
+ * until it renders. The search goes one way to the end, then once the other
+ * way. Any input from the user stops it.
+ */
+
+declare const document: any;
+declare const window: any;
+
+export interface JumpOptions {
+  /** The source title in the app language, as it appears in chip labels. */
+  sourceTitle(): string;
+  find(agentId: string, number: number): Annotation | undefined;
+  highlights: HighlightLayer;
+}
+
+const MAX_STEPS = 80;
+const STEP_SHARE = 0.85;
+const MIN_STEP_SHARE = 0.3;
+const MAX_PUSH_BACKS = 4;
+const RENDER_LIMIT_MS = 600;
+const SETTLE_MS = 70;
+const SMOOTH_SCROLL_LIMIT_MS = 900;
+const USER_INPUT = ["wheel", "pointerdown", "touchstart", "keydown"] as const;
+
+export function installJump(options: JumpOptions): () => void {
+  let generation = 0;
+  let jumping = false;
+
+  const cancel = (event: any) => {
+    // Our own nudge below is not the user taking over.
+    if (!event.isTrusted) return;
+    if (jumping) generation += 1;
+  };
+
+  const onClick = (event: any) => {
+    const target = elementOf(event.target);
+    const chip = target?.closest(PLUGIN_CHIP);
+    if (!chip) return;
+    // Only the chip body; a remove button nested inside it in a later release must not jump.
+    const button = target.closest('button, [role="button"]');
+    if (button && button !== chip) return;
+    const number = chipNumber(chip.getAttribute("aria-label") ?? "", options.sourceTitle());
+    const agentId = agentIdFor(chip);
+    if (number === null || !agentId) return;
+    const annotation = options.find(agentId, number);
+    const scroller = chatScrollFor(chip);
+    if (!annotation || !scroller) return;
+    void run(annotation, scroller);
+  };
+
+  const run = async (annotation: Annotation, scroller: any) => {
+    const mine = ++generation;
+    jumping = true;
+    // This click's own pointerdown already passed; anything after it is the user taking over.
+    for (const type of USER_INPUT) window.addEventListener(type, cancel, true);
+    try {
+      await jump(annotation, scroller, () => mine === generation && scroller.isConnected && isVisible(scroller));
+    } finally {
+      for (const type of USER_INPUT) window.removeEventListener(type, cancel, true);
+      if (mine === generation) jumping = false;
+    }
+  };
+
+  const jump = async (annotation: Annotation, scroller: any, live: () => boolean) => {
+    const target = annotation.rowIndex;
+    // A far row: land near it first instead of paging through the whole chat.
+    const estimate = estimateTop(target, mountedRange(scroller), scroller.scrollHeight, scroller.clientHeight);
+    const land = async () => {
+      if (estimate === null) return;
+      unpin(scroller);
+      const before = mountedRange(scroller);
+      scroller.scrollTop = estimate;
+      await rowsRendered(scroller, before, live);
+    };
+    await land();
+    let sweep: -1 | 1 = -1;
+    let turned = false;
+    let previous: -1 | 1 | null = null;
+    let share = STEP_SHARE;
+    let pushedBack = 0;
+    for (let step = 0; step < MAX_STEPS && live(); step += 1) {
+      const range = findReply(annotation.messageId, annotation.agentId) ? options.highlights.rangeFor(annotation) : null;
+      if (range) {
+        centre(scroller, range);
+        await scrollEnd(scroller, live);
+        if (live()) options.highlights.flash(annotation);
+        return;
+      }
+      const direction = nextDirection(target, mountedRange(scroller), sweep);
+      // Overshot: close in with smaller steps rather than bouncing at full size.
+      if (previous !== null && direction !== previous) share = Math.max(share / 2, MIN_STEP_SHARE);
+      previous = direction;
+      if (atEdge(scroller.scrollTop, scroller.scrollHeight, scroller.clientHeight, direction)) {
+        if (turned) return; // searched both ways
+        turned = true;
+        sweep = direction === 1 ? -1 : 1;
+        continue;
+      }
+      const before = scroller.scrollTop;
+      const rows = mountedRange(scroller);
+      unpin(scroller);
+      scroller.scrollTop = before + direction * scroller.clientHeight * share;
+      await rowsRendered(scroller, rows, live);
+      if (!live()) return;
+      // The app moved it back, e.g. to stay at the bottom while a reply streams. Land again a few times.
+      if ((scroller.scrollTop - before) * direction < 1 && !atEdge(scroller.scrollTop, scroller.scrollHeight, scroller.clientHeight, direction)) {
+        pushedBack += 1;
+        if (pushedBack > MAX_PUSH_BACKS) return;
+        await land();
+      }
+    }
+  };
+
+  document.addEventListener("click", onClick, true);
+  return () => {
+    generation += 1;
+    document.removeEventListener("click", onClick, true);
+  };
+}
+
+declare const WheelEvent: any;
+
+/**
+ * The chat stays pinned to the bottom while a reply streams, and only a user
+ * scroll unpins it; setting `scrollTop` alone is pulled back. An upward wheel
+ * event tells the list the reader scrolled away.
+ */
+function unpin(scroller: any): void {
+  if (typeof WheelEvent !== "function") return;
+  scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -120, bubbles: true, cancelable: true }));
+}
+
+function centre(scroller: any, range: any): void {
+  const rect = range.getBoundingClientRect();
+  const bounds = scroller.getBoundingClientRect();
+  const offset = rect.top + rect.height / 2 - (bounds.top + bounds.height / 2);
+  scroller.scrollTo({ top: scroller.scrollTop + offset, behavior: "smooth" });
+}
+
+/** Resolves when a smooth scroll has stopped moving, or after a limit. */
+async function scrollEnd(scroller: any, live: () => boolean): Promise<void> {
+  const started = Date.now();
+  let last = Number.NaN;
+  let still = 0;
+  while (live() && Date.now() - started < SMOOTH_SCROLL_LIMIT_MS) {
+    await frame();
+    const top = scroller.scrollTop;
+    still = Math.abs(top - last) < 0.5 ? still + 1 : 0;
+    last = top;
+    if (still >= 3) return;
+  }
+}
+
+function mountedRange(scroller: any): { min: number; max: number } | null {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const row of Array.from(scroller.querySelectorAll(`[${ROW_INDEX_ATTRIBUTE}]`)) as any[]) {
+    const index = rowIndexOf(row);
+    if (index === null) continue;
+    min = Math.min(min, index);
+    max = Math.max(max, index);
+  }
+  return min <= max ? { min, max } : null;
+}
+
+/** Resolves once the virtualized list shows different rows than `before`, or after a limit. */
+async function rowsRendered(scroller: any, before: MountedRangeLike, live: () => boolean): Promise<void> {
+  const started = Date.now();
+  await settle();
+  while (live() && Date.now() - started < RENDER_LIMIT_MS) {
+    const now = mountedRange(scroller);
+    if (!sameRange(now, before)) {
+      await frame();
+      return;
+    }
+    await frame();
+  }
+}
+
+type MountedRangeLike = { min: number; max: number } | null;
+
+function sameRange(a: MountedRangeLike, b: MountedRangeLike): boolean {
+  return a === b || (a !== null && b !== null && a.min === b.min && a.max === b.max);
+}
+
+function frame(): Promise<void> {
+  return new Promise((resolve) => window.requestAnimationFrame(() => resolve()));
+}
+
+function settle(): Promise<void> {
+  return new Promise((resolve) => {
+    window.requestAnimationFrame(() => window.setTimeout(resolve, SETTLE_MS));
+  });
+}

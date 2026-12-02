@@ -1,0 +1,452 @@
+import { captureAnchor, type Anchor } from "../anchor";
+import { agentIdFor, codeOf, elementOf, hostMarkdown, paletteFor, replyOf, rowIndexOf } from "./host";
+import { indexText, offsetIn } from "./text";
+
+/*
+ * The selection bar ("Add to chat", "Copy") and the comment card.
+ *
+ * Both live in a shadow root on `document.body`, so the host's CSS does not
+ * restyle them. The comment field is the exception: a light-DOM textarea
+ * slotted into the shadow tree, because the host's keyboard shortcuts read
+ * anything inside a shadow root as not editable (Escape would interrupt the
+ * agent, Space would toggle voice). Approach from paseo-quote (MIT).
+ */
+
+declare const document: any;
+declare const window: any;
+
+/** What a selection becomes once the user adds it. */
+export interface Capture {
+  agentId: string;
+  messageId: string;
+  rowIndex: number | null;
+  quote: string;
+  code: { language: string | null } | null;
+  anchor: Anchor;
+  rangeText: string;
+  preview: string;
+}
+
+export interface SelectionCallbacks {
+  /** Text in the app language. */
+  t(key: TextKey): string;
+  /** The instance that owns the agent's chat, or null when no host claims it. */
+  canAnnotate(agentId: string): boolean;
+  /** Adds the chip. Resolves to an error message, or null when it worked. */
+  add(capture: Capture, comment: string): string | null;
+  copy(text: string): Promise<void>;
+  setDraft(range: any | null): void;
+}
+
+export type TextKey =
+  | "bar.label"
+  | "bar.add"
+  | "bar.copy"
+  | "bar.copied"
+  | "card.placeholder"
+  | "card.submit"
+  | "errors.noComposer"
+  | "source.title";
+
+interface Pending {
+  capture: Capture;
+  range: any;
+  first: any;
+  last: any;
+  anchorElement: any;
+}
+
+const GAP = 8;
+
+const ICON = {
+  quote:
+    '<path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/><path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"/>',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  send: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+} as const;
+
+function svg(paths: string): string {
+  return `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+}
+
+const STYLE = `
+:host { all: initial; }
+* { box-sizing: border-box; }
+.panel {
+  direction: var(--pa-dir);
+  font-family: var(--pa-font);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--pa-fg);
+  background: var(--pa-bg);
+  border: 1px solid var(--pa-border);
+  border-radius: 12px;
+  box-shadow: var(--pa-shadow);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.bar { display: flex; align-items: center; gap: 2px; padding: 3px; }
+.card { display: none; flex-direction: column; gap: 8px; padding: 10px; width: min(420px, calc(100vw - 16px)); }
+.panel[data-mode="card"] .bar { display: none; }
+.panel[data-mode="card"] .card { display: flex; }
+button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { background: var(--pa-hover); }
+button:disabled { opacity: 0.4; cursor: default; }
+.icon-only { padding: 5px 7px; }
+.divider { width: 1px; align-self: stretch; margin: 4px 2px; background: var(--pa-border); }
+.quote {
+  padding-inline-start: 9px;
+  border-inline-start: 2px solid #3b82f6;
+  color: var(--pa-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.row { display: flex; align-items: flex-end; gap: 6px; }
+slot[name="input"] { display: block; flex: 1 1 auto; min-width: 0; }
+.error { color: var(--pa-danger); font-size: 12px; overflow-wrap: anywhere; }
+.error:empty { display: none; }
+.primary { flex: 0 0 auto; width: 30px; height: 30px; padding: 0; justify-content: center; border-radius: 15px; background: var(--pa-fg); color: var(--pa-primary-fg); }
+.primary:hover:not(:disabled) { background: var(--pa-fg); opacity: 0.88; }
+`;
+
+export function installSelection(callbacks: SelectionCallbacks): { element: any; dispose(): void } {
+  const host = document.createElement("div");
+  host.setAttribute("data-paseo-annotate-bar", "");
+  for (const [property, value] of [
+    ["position", "fixed"],
+    ["top", "0"],
+    ["left", "0"],
+    ["z-index", "2147483000"],
+    ["display", "none"],
+    ["margin", "0"],
+    ["padding", "0"],
+  ] as const) {
+    host.style.setProperty(property, value, "important");
+  }
+  const shadow = host.attachShadow({ mode: "open" });
+  shadow.innerHTML = `<style>${STYLE}</style>
+<div class="panel" data-mode="bar">
+  <div class="bar" role="toolbar">
+    <button data-action="add">${svg(ICON.quote)}<span class="label-add"></span></button>
+    <span class="divider"></span>
+    <button data-action="copy" class="icon-only">${svg(ICON.copy)}</button>
+  </div>
+  <div class="card">
+    <div class="quote"></div>
+    <div class="row">
+      <slot name="input"></slot>
+      <button data-action="submit" class="primary">${svg(ICON.send)}</button>
+    </div>
+    <span class="error" role="alert"></span>
+  </div>
+</div>`;
+  const panel = shadow.querySelector(".panel");
+  const bar = shadow.querySelector(".bar");
+  const preview = shadow.querySelector(".quote");
+  const error = shadow.querySelector(".error");
+  const button = (action: string) => shadow.querySelector(`[data-action="${action}"]`);
+
+  const field = document.createElement("textarea");
+  field.setAttribute("slot", "input");
+  field.setAttribute("spellcheck", "true");
+  field.rows = 1;
+  for (const [property, value] of [
+    ["all", "unset"],
+    ["display", "block"],
+    ["box-sizing", "border-box"],
+    ["flex", "1 1 auto"],
+    ["width", "100%"],
+    ["min-width", "0"],
+    ["min-height", "30px"],
+    ["max-height", "160px"],
+    ["padding", "5px 10px"],
+    ["border", "1px solid var(--pa-border)"],
+    ["border-radius", "15px"],
+    ["background", "var(--pa-field)"],
+    ["color", "var(--pa-fg)"],
+    ["font-family", "var(--pa-font)"],
+    ["font-size", "13px"],
+    ["line-height", "19px"],
+    ["white-space", "pre-wrap"],
+    ["overflow-wrap", "anywhere"],
+    ["overflow-y", "auto"],
+    ["field-sizing", "content"],
+    ["user-select", "text"],
+    ["-webkit-user-select", "text"],
+    ["cursor", "text"],
+  ] as const) {
+    field.style.setProperty(property, value, "important");
+  }
+  host.appendChild(field);
+  document.body.appendChild(host);
+
+  type Mode = "hidden" | "bar" | "card";
+  let mode: Mode = "hidden";
+  let disposed = false;
+  let pending: Pending | null = null;
+  let scheduled = 0;
+  let flash = 0;
+
+  const fillText = () => {
+    bar.setAttribute("aria-label", callbacks.t("bar.label"));
+    shadow.querySelector(".label-add").textContent = callbacks.t("bar.add");
+    button("copy").setAttribute("title", callbacks.t("bar.copy"));
+    button("copy").setAttribute("aria-label", callbacks.t("bar.copy"));
+    button("submit").setAttribute("title", callbacks.t("card.submit"));
+    button("submit").setAttribute("aria-label", callbacks.t("card.submit"));
+    field.placeholder = callbacks.t("card.placeholder");
+  };
+
+  const place = (anchor: any, prefer: "above" | "below") => {
+    const width = panel.offsetWidth;
+    const height = panel.offsetHeight;
+    const left = clamp(anchor.left + anchor.width / 2 - width / 2, GAP, window.innerWidth - width - GAP);
+    const above = anchor.top - height - GAP;
+    const below = anchor.bottom + GAP;
+    const fitsAbove = above >= GAP;
+    const fitsBelow = below + height <= window.innerHeight - GAP;
+    const top =
+      prefer === "above" ? (fitsAbove || !fitsBelow ? above : below) : fitsBelow || !fitsAbove ? below : above;
+    host.style.setProperty("left", `${Math.round(left)}px`, "important");
+    host.style.setProperty("top", `${Math.round(clamp(top, GAP, window.innerHeight - height - GAP))}px`, "important");
+  };
+
+  const hide = () => {
+    window.clearTimeout(flash);
+    mode = "hidden";
+    pending = null;
+    field.value = "";
+    error.textContent = "";
+    panel.setAttribute("data-mode", "bar");
+    host.style.setProperty("display", "none", "important");
+    callbacks.setDraft(null);
+  };
+
+  const applyPalette = (anchor: any) => {
+    for (const [name, value] of paletteFor(anchor)) host.style.setProperty(name, value);
+  };
+
+  const showBar = (next: Pending) => {
+    window.clearTimeout(flash);
+    pending = next;
+    mode = "bar";
+    fillText();
+    panel.setAttribute("data-mode", "bar");
+    button("copy").innerHTML = svg(ICON.copy);
+    applyPalette(next.anchorElement);
+    host.style.setProperty("display", "block", "important");
+    place(next.first, "above");
+  };
+
+  const openCard = () => {
+    if (!pending) return;
+    window.clearTimeout(flash);
+    mode = "card";
+    panel.setAttribute("data-mode", "card");
+    preview.textContent = pending.capture.preview;
+    error.textContent = "";
+    field.value = "";
+    callbacks.setDraft(pending.range);
+    place(pending.last, "below");
+    field.focus({ preventScroll: true });
+  };
+
+  const submit = () => {
+    if (!pending) return;
+    const message = callbacks.add(pending.capture, field.value);
+    if (message) {
+      error.textContent = message;
+      return;
+    }
+    window.getSelection()?.removeAllRanges();
+    hide();
+  };
+
+  const copy = () => {
+    if (!pending) return;
+    const target = button("copy");
+    const copying = pending;
+    void callbacks
+      .copy(copying.capture.quote.trim())
+      .then(() => {
+        if (disposed || pending !== copying || mode !== "bar") return;
+        target.innerHTML = svg(ICON.check);
+        target.setAttribute("title", callbacks.t("bar.copied"));
+        window.clearTimeout(flash);
+        flash = window.setTimeout(hide, 700);
+      })
+      .catch(() => {
+        // The clipboard refused; leave the bar as it is.
+      });
+  };
+
+  const actions: Record<string, () => void> = { add: openCard, copy, submit };
+
+  // A press inside the panel must not move the caret, or the page selection is
+  // gone by the time the click lands. The slotted field needs focus, so it is exempt.
+  const onPanelPointerDown = (event: any) => {
+    if (event.target !== field) event.preventDefault();
+  };
+  const onPanelClick = (event: any) => {
+    const target = elementOf(event.target)?.closest("button[data-action]");
+    const action = target?.getAttribute("data-action");
+    if (action && !target.disabled) actions[action]?.();
+  };
+  panel.addEventListener("mousedown", onPanelPointerDown);
+  panel.addEventListener("click", onPanelClick);
+
+  const onFieldKeyDown = (event: any) => {
+    // Korean, Japanese and Chinese input methods confirm a word with Enter.
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      hide();
+      return;
+    }
+    if (event.key !== "Enter" || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    event.stopPropagation();
+    submit();
+  };
+  field.addEventListener("keydown", onFieldKeyDown);
+
+  const evaluate = () => {
+    scheduled = 0;
+    if (mode === "card") return;
+    const next = readSelection(host, callbacks);
+    if (next) showBar(next);
+    else if (mode === "bar") hide();
+  };
+  const schedule = () => {
+    if (scheduled === 0) scheduled = window.setTimeout(evaluate, 0);
+  };
+
+  const inside = (event: any) => event.target !== null && host.contains(event.target);
+
+  const onPointerDown = (event: any) => {
+    if (inside(event) || mode === "hidden") return;
+    // A comment in progress survives a stray click; Escape discards it.
+    if (mode === "card" && field.value.trim()) return;
+    hide();
+  };
+  const onPointerUp = (event: any) => {
+    if (!inside(event)) schedule();
+  };
+  const onKeyUp = (event: any) => {
+    if (event.shiftKey && !inside(event)) schedule();
+  };
+  const onSelectionChange = () => {
+    if (mode !== "bar") return;
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed) hide();
+  };
+  const onViewportChange = () => {
+    if (mode === "bar") schedule();
+    else if (mode === "card" && pending) {
+      const rects = Array.from(pending.range.getClientRects()) as any[];
+      const last = rects[rects.length - 1];
+      if (last && (last.width > 0 || last.height > 0)) place(last, "below");
+    }
+  };
+
+  document.addEventListener("pointerdown", onPointerDown, true);
+  document.addEventListener("pointerup", onPointerUp, true);
+  document.addEventListener("keyup", onKeyUp, true);
+  document.addEventListener("selectionchange", onSelectionChange);
+  window.addEventListener("scroll", onViewportChange, true);
+  window.addEventListener("resize", onViewportChange);
+
+  return {
+    element: host,
+    dispose() {
+      disposed = true;
+      window.clearTimeout(scheduled);
+      window.clearTimeout(flash);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("pointerup", onPointerUp, true);
+      document.removeEventListener("keyup", onKeyUp, true);
+      document.removeEventListener("selectionchange", onSelectionChange);
+      window.removeEventListener("scroll", onViewportChange, true);
+      window.removeEventListener("resize", onViewportChange);
+      panel.removeEventListener("mousedown", onPanelPointerDown);
+      panel.removeEventListener("click", onPanelClick);
+      field.removeEventListener("keydown", onFieldKeyDown);
+      callbacks.setDraft(null);
+      host.remove();
+    },
+  };
+}
+
+/**
+ * The live selection as a capture, or null unless it is non-empty, sits inside
+ * one assistant reply, and the reply's chat belongs to a host this plugin runs on.
+ */
+function readSelection(ignore: any, callbacks: SelectionCallbacks): Pending | null {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return null;
+  const preview = String(selection.toString()).trim();
+  if (!preview) return null;
+
+  const range = selection.getRangeAt(0);
+  const start = elementOf(range.startContainer);
+  if (!start || ignore.contains(start)) return null;
+  const reply = replyOf(range.startContainer);
+  const endReply = replyOf(range.endContainer);
+  if (!reply || !endReply || endReply.root !== reply.root) return null;
+
+  const agentId = agentIdFor(reply.row);
+  if (!agentId || !callbacks.canAnnotate(agentId)) return null;
+
+  const rects = Array.from(range.getClientRects()) as any[];
+  const bounds = range.getBoundingClientRect();
+  const first = rects[0] ?? bounds;
+  const last = rects[rects.length - 1] ?? bounds;
+  if (first.width === 0 && first.height === 0) return null;
+
+  const index = indexText(reply.root);
+  const from = offsetIn(reply.root, range.startContainer, range.startOffset);
+  const to = offsetIn(reply.root, range.endContainer, range.endOffset);
+  const rangeText = String(range.toString());
+
+  return {
+    capture: {
+      agentId,
+      messageId: reply.messageId,
+      rowIndex: rowIndexOf(reply.row),
+      quote: hostMarkdown(start) ?? rangeText,
+      code: codeOf(range),
+      anchor: captureAnchor(index.text, from, to),
+      rangeText,
+      preview,
+    },
+    range: range.cloneRange(),
+    first,
+    last,
+    anchorElement: start,
+  };
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), Math.max(min, max));
+}

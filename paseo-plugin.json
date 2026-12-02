@@ -1,0 +1,19 @@
+{
+  "id": "annotate",
+  "media": [
+    "assets/screenshots/en-1-select.png",
+    "assets/screenshots/en-2-comment.png",
+    "assets/screenshots/en-3-chips.png"
+  ],
+  "requirements": {
+    "paseo": ">=0.18.2"
+  },
+  "name": "Annotate",
+  "description": "Select text in an agent reply, add an optional comment, and attach it to your next message as a chip",
+  "translations": {
+    "zh-CN": {
+      "name": "批注",
+      "description": "选中智能体回复中的文字，可加评论，作为卡片附加到下一条消息"
+    }
+  }
+}

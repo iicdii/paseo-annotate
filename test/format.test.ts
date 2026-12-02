@@ -1,0 +1,52 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { chipTitle, formatForAgent, formatQuote } from "../shared/format.ts";
+
+test("prose quote with a one-line comment", () => {
+  assert.equal(
+    formatForAgent({ number: 2, quote: "  첫 줄\n둘째 줄  ", code: null, comment: "이거 왜 이래?" }),
+    "[Annotation 2]\n> 첫 줄\n> 둘째 줄\nComment: 이거 왜 이래?",
+  );
+});
+
+test("empty comment is left out", () => {
+  assert.equal(formatForAgent({ number: 1, quote: "a", code: null, comment: "  \n " }), "[Annotation 1]\n> a");
+});
+
+test("multi-line comment goes under the label", () => {
+  assert.equal(
+    formatForAgent({ number: 1, quote: "a", code: null, comment: "x\ny" }),
+    "[Annotation 1]\n> a\nComment:\nx\ny",
+  );
+});
+
+test("blank lines inside a quote stay quoted", () => {
+  assert.equal(formatQuote("a\n\nb", null), "> a\n>\n> b");
+});
+
+test("multi-line code uses a fence longer than any backtick run", () => {
+  assert.equal(formatQuote("const a = 1;\n```\nx", { language: "ts" }), "````ts\nconst a = 1;\n```\nx\n````");
+  assert.equal(formatQuote("a\nb", { language: null }), "```\na\nb\n```");
+});
+
+test("one-line code becomes a quoted code span", () => {
+  assert.equal(formatQuote("a`b", { language: null }), "> ``a`b``");
+  assert.equal(formatQuote("`x`", { language: null }), "> `` `x` ``");
+});
+
+test("chip title is one line and clipped by characters", () => {
+  assert.equal(chipTitle("가나다\n라마바", 40), "가나다 라마바");
+  assert.equal(chipTitle("가".repeat(50), 10), "가".repeat(9) + "…");
+});
+
+test("picker chips have no number", () => {
+  assert.equal(formatForAgent({ number: null, quote: "a", code: null, comment: "" }), "[Annotation]\n> a");
+});
+
+test("plain text drops Markdown markers", async () => {
+  const { plainText } = await import("../shared/format.ts");
+  assert.equal(plainText("## 제목"), "제목");
+  assert.equal(plainText("사과는 **빨갛고** `노랗다` [링크](https://x)"), "사과는 빨갛고 노랗다 링크");
+  assert.equal(plainText("- 하나\n- 둘").replace(/\n/g, " "), "하나 둘");
+  assert.equal(plainText("```ts\nconst a = 1;\n```").trim(), "const a = 1;");
+});
