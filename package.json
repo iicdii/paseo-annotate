@@ -13,7 +13,7 @@
     "client/",
     "server/",
     "shared/",
-    "assets/"
+    "assets/screenshots/en-*.png"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
