@@ -16,12 +16,17 @@ const en = {
     copy: "Copy",
     copied: "Copied",
   },
+  badge: {
+    edit: "Edit comment",
+  },
   card: {
     placeholder: "Add an optional comment…",
     submit: "Add",
+    save: "Save",
   },
   errors: {
     noComposer: "The message box of this chat is not available.",
+    annotationGone: "This annotation is no longer in the message box.",
   },
 } as const;
 
@@ -39,12 +44,17 @@ const ko: Shape<typeof en> = {
     copy: "복사",
     copied: "복사됨",
   },
+  badge: {
+    edit: "코멘트 수정",
+  },
   card: {
     placeholder: "코멘트 추가 (선택)…",
     submit: "추가",
+    save: "저장",
   },
   errors: {
     noComposer: "이 채팅의 입력창을 찾지 못했습니다.",
+    annotationGone: "이 인용이 입력창에서 사라졌습니다.",
   },
 };
 
@@ -60,12 +70,17 @@ const ja: Shape<typeof en> = {
     copy: "コピー",
     copied: "コピーしました",
   },
+  badge: {
+    edit: "コメントを編集",
+  },
   card: {
     placeholder: "コメントを追加（任意）…",
     submit: "追加",
+    save: "保存",
   },
   errors: {
     noComposer: "このチャットの入力欄が見つかりません。",
+    annotationGone: "この注釈は入力欄から削除されました。",
   },
 };
 
@@ -81,12 +96,17 @@ const zhCN: Shape<typeof en> = {
     copy: "复制",
     copied: "已复制",
   },
+  badge: {
+    edit: "编辑评论",
+  },
   card: {
     placeholder: "添加评论（可选）…",
     submit: "添加",
+    save: "保存",
   },
   errors: {
     noComposer: "找不到此聊天的输入框。",
+    annotationGone: "此批注已不在输入框中。",
   },
 };
 
@@ -102,12 +122,17 @@ const es: Shape<typeof en> = {
     copy: "Copiar",
     copied: "Copiado",
   },
+  badge: {
+    edit: "Editar comentario",
+  },
   card: {
     placeholder: "Añade un comentario opcional…",
     submit: "Añadir",
+    save: "Guardar",
   },
   errors: {
     noComposer: "El cuadro de mensaje de este chat no está disponible.",
+    annotationGone: "Esta anotación ya no está en el cuadro de mensaje.",
   },
 };
 
@@ -123,12 +148,17 @@ const fr: Shape<typeof en> = {
     copy: "Copier",
     copied: "Copié",
   },
+  badge: {
+    edit: "Modifier le commentaire",
+  },
   card: {
     placeholder: "Ajouter un commentaire facultatif…",
     submit: "Ajouter",
+    save: "Enregistrer",
   },
   errors: {
     noComposer: "La zone de message de ce chat n’est pas disponible.",
+    annotationGone: "Cette annotation n’est plus dans la zone de message.",
   },
 };
 
@@ -144,12 +174,17 @@ const ptBR: Shape<typeof en> = {
     copy: "Copiar",
     copied: "Copiado",
   },
+  badge: {
+    edit: "Editar comentário",
+  },
   card: {
     placeholder: "Adicione um comentário opcional…",
     submit: "Adicionar",
+    save: "Salvar",
   },
   errors: {
     noComposer: "A caixa de mensagem deste chat não está disponível.",
+    annotationGone: "Esta anotação não está mais na caixa de mensagem.",
   },
 };
 
@@ -165,12 +200,17 @@ const ru: Shape<typeof en> = {
     copy: "Копировать",
     copied: "Скопировано",
   },
+  badge: {
+    edit: "Изменить комментарий",
+  },
   card: {
     placeholder: "Добавьте комментарий (необязательно)…",
     submit: "Добавить",
+    save: "Сохранить",
   },
   errors: {
     noComposer: "Поле ввода этого чата недоступно.",
+    annotationGone: "Эта аннотация больше не находится в поле ввода.",
   },
 };
 
@@ -186,12 +226,17 @@ const ar: Shape<typeof en> = {
     copy: "نسخ",
     copied: "تم النسخ",
   },
+  badge: {
+    edit: "تعديل التعليق",
+  },
   card: {
     placeholder: "أضف تعليقًا اختياريًا…",
     submit: "إضافة",
+    save: "حفظ",
   },
   errors: {
     noComposer: "مربع الرسائل لهذه الدردشة غير متاح.",
+    annotationGone: "لم يعد هذا التعليق التوضيحي موجودًا في مربع الرسائل.",
   },
 };
 

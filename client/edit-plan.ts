@@ -1,0 +1,58 @@
+/**
+ * Pure decision logic for editing an annotation's comment and rewriting
+ * composer attachments in order. No DOM here, so it runs under `node --test`.
+ */
+
+export type EditDecision = { kind: "unchanged" } | { kind: "save"; comment: string };
+export type SubmitTone = "solid" | "muted";
+
+export interface RewritePlan<Item> {
+  removeIds: string[];
+  addItems: Item[];
+}
+
+export function normalizeComment(value: string): string {
+  return value
+    .replace(/\u00a0/g, " ")
+    .replace(/\r\n?/g, "\n")
+    .replace(/[ \t]+$/gm, "")
+    .trim();
+}
+
+export function isCommentDirty(original: string, draft: string): boolean {
+  return normalizeComment(draft) !== normalizeComment(original);
+}
+
+export function decideEdit(original: string, draft: string): EditDecision {
+  const comment = normalizeComment(draft);
+  if (comment === normalizeComment(original)) return { kind: "unchanged" };
+  return { kind: "save", comment };
+}
+
+/**
+ * Visual tone of the submit button. In edit mode an empty input shows a muted
+ * button, while still allowing submission to clear an existing comment.
+ */
+export function submitButtonTone(mode: "card" | "edit", draft: string): SubmitTone {
+  if (mode === "edit" && normalizeComment(draft) === "") return "muted";
+  return "solid";
+}
+
+/**
+ * Plans the remove-then-readd sequence needed to replace one attachment's text
+ * while preserving the relative order of this plugin's chips. Returns null when
+ * the target chip is no longer present in the composer.
+ */
+export function planRewrite<Item extends { id: string; text: string }>(
+  items: readonly Item[],
+  targetId: string,
+  nextText: string,
+): RewritePlan<Item> | null {
+  const index = items.findIndex((item) => item.id === targetId);
+  if (index < 0) return null;
+  const tail = items.slice(index);
+  return {
+    removeIds: tail.map((item) => item.id),
+    addItems: tail.map((item, offset) => (offset === 0 ? { ...item, text: nextText } : { ...item })),
+  };
+}

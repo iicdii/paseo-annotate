@@ -1,6 +1,6 @@
 Annotate lets you reply to parts of an agent's answer. Select text in a reply, choose Add to chat, and type an optional comment. The passage becomes a chip above the message box, so your own prompt stays clean. Add as many chips as you like, remove any of them with its X, and send them all with your next message.
 
-Annotated text stays highlighted in the reply with a number badge that matches its chip, even after you scroll away and back. Click a chip to jump back to the quoted passage in the reply and briefly flash its highlight. Removing a chip or sending the message clears its highlight.
+Annotated text stays highlighted in the reply with a number badge that matches its chip, even after you scroll away and back. Click a chip to jump back to the quoted passage in the reply and briefly flash its highlight. Click a number badge in the reply to edit or clear that annotation's comment in place. Removing a chip or sending the message clears its highlight.
 
 ## What the agent receives
 

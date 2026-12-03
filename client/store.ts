@@ -74,6 +74,15 @@ export class AnnotationStore {
     this.emit();
   }
 
+  update(id: string, patch: { comment: string }): Annotation | undefined {
+    const existing = this.items.get(id);
+    if (!existing) return undefined;
+    const updated: Annotation = { ...existing, comment: patch.comment };
+    this.items.set(id, updated);
+    this.emit();
+    return updated;
+  }
+
   remove(id: string): Annotation | undefined {
     const item = this.items.get(id);
     if (!item) return undefined;

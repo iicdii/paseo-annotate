@@ -57,6 +57,7 @@ paseo plugin install npm:paseo-annotate
 
 - Chips are attachments from the plugin's own attachment source, added with the composer API (`client.composers({ agentId })`, `addAttachment`). The composer owns them: its X removes them and sending clears them.
 - Clicking a chip scrolls the chat back to the quoted passage and briefly flashes its highlight, even when the virtualized list has unmounted that reply.
+- Clicking a number badge in the reply opens a compact comment editor to add, change, or clear the comment on that annotation without removing the chip.
 - Highlights use the CSS Custom Highlight API, and badges sit in an overlay of their own, so the plugin never edits the chat's DOM. When the virtualized chat list re-renders a reply, the passage is found again from its text and surrounding context.
 - The selection bar and comment field read Paseo's markup. Every selector the plugin relies on is in [`client/dom/host.ts`](client/dom/host.ts).
 - With several connected hosts, the app runs one plugin instance per host. They share one selection bar and one set of highlights through `globalThis`, and each instance answers for the chats of its own host.

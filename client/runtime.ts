@@ -4,8 +4,9 @@ import { reportFocusRpc } from "../shared/contracts";
 import { chipTitle, formatForAgent } from "../shared/format";
 import { installHighlights, type HighlightLayer } from "./dom/highlights";
 import { focusedAgentId, isWeb, visibleAgentIds } from "./dom/host";
-import { installSelection, type Capture, type TextKey } from "./dom/selection";
 import { installJump } from "./dom/jump";
+import { installSelection, type Capture, type SelectionLayer, type TextKey } from "./dom/selection";
+import { planRewrite } from "./edit-plan";
 import { messages } from "./i18n";
 import { SOURCE_ID } from "./source";
 import { AnnotationCache, AnnotationStore, type Annotation, type KeyValueStorage } from "./store";
@@ -30,6 +31,7 @@ interface Instance {
   token: string;
   owns(agentId: string): boolean;
   add(capture: Capture, comment: string): string | null;
+  edit(id: string, comment: string): string | null;
   t(key: TextKey): string;
 }
 
@@ -39,7 +41,7 @@ interface Shared {
   instances: Map<string, Instance>;
   nextToken: number;
   highlights: HighlightLayer | null;
-  selection: { element: any; dispose(): void } | null;
+  selection: SelectionLayer | null;
   jump: (() => void) | null;
 }
 
@@ -89,16 +91,34 @@ function startUi(state: Shared): void {
   for (const item of state.store.list()) store.add(item);
   state.store = store;
   state.cache = new AnnotationCache(storage());
-  const highlights = installHighlights(store, "0");
-  const selection = installSelection({
+  let selection: SelectionLayer | null = null;
+  const highlights = installHighlights(store, "0", {
+    onBadgeClick(id) {
+      const item = store.get(id);
+      if (item) selection?.openEdit(item);
+    },
+    badgeLabel: () => anyInstance(state)?.t("badge.edit") ?? "",
+  });
+  selection = installSelection({
     t: (key) => anyInstance(state)?.t(key) ?? key,
     canAnnotate: (agentId) => ownerOf(state, agentId) !== null,
     add(capture, comment) {
       const owner = ownerOf(state, capture.agentId);
       return owner ? owner.add(capture, comment) : (anyInstance(state)?.t("errors.noComposer") ?? "");
     },
+    edit(id, comment) {
+      const item = store.get(id);
+      if (!item) return anyInstance(state)?.t("errors.annotationGone") ?? "";
+      const owner = state.instances.get(item.owner) ?? ownerOf(state, item.agentId);
+      return owner ? owner.edit(id, comment) : (anyInstance(state)?.t("errors.noComposer") ?? "");
+    },
     copy: copyText,
     setDraft: (range) => highlights.setDraft(range),
+    setActive: (id) => highlights.setActive(id),
+    rangeFor: (annotation) => highlights.rangeFor(annotation),
+    annotation: (id) => store.get(id),
+    isBadgeEvent: (event) => event.target === highlights.element,
+    subscribeStore: (listener) => store.subscribe(listener),
   });
   highlights.ignore(selection.element);
   state.highlights = highlights;
@@ -165,6 +185,37 @@ export function installAnnotations(client: PluginClientContext): () => void {
       }
       state.store.add(annotation);
       state.cache.put(annotation);
+      return null;
+    },
+    edit(id, comment) {
+      const existing = state.store.get(id);
+      if (!existing) return client.i18n.t(messages, "errors.annotationGone");
+      const composer = composerOf(existing.agentId);
+      if (!composer) return client.i18n.t(messages, "errors.noComposer");
+      const ownItems = composer.attachments
+        .filter((chip) => chip.sourceId === SOURCE_ID)
+        .map((chip) => chip.item);
+      const updated: Annotation = { ...existing, comment };
+      const plan = planRewrite(ownItems, id, formatForAgent(updated));
+      if (!plan) return client.i18n.t(messages, "errors.annotationGone");
+      let firstError: string | null = null;
+      for (const itemId of plan.removeIds) {
+        try {
+          composer.removeAttachment({ sourceId: SOURCE_ID, itemId });
+        } catch (cause) {
+          firstError ??= cause instanceof Error ? cause.message : String(cause);
+        }
+      }
+      for (const item of plan.addItems) {
+        try {
+          composer.addAttachment({ sourceId: SOURCE_ID, item });
+        } catch (cause) {
+          firstError ??= cause instanceof Error ? cause.message : String(cause);
+        }
+      }
+      if (firstError) return firstError;
+      const stored = state.store.update(id, { comment });
+      if (stored) state.cache.put(stored);
       return null;
     },
   };

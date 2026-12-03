@@ -19,9 +19,20 @@ declare const window: any;
 declare const Highlight: any;
 declare const MutationObserver: any;
 
+export interface HighlightOptions {
+  /** Called when the user clicks a number badge to edit its comment. */
+  onBadgeClick?(id: string): void;
+  /** Accessible label and tooltip for badges in the current app language. */
+  badgeLabel?(): string;
+}
+
 export interface HighlightLayer {
+  /** The shadow-host overlay element that owns all number badges. */
+  readonly element: any;
   /** Shows a temporary highlight while the comment card is open. */
   setDraft(range: any | null): void;
+  /** Emphasizes the annotation whose comment is currently being edited. */
+  setActive(id: string | null): void;
   /** Ignore mutations inside these elements (the plugin's own popups). */
   ignore(element: any): void;
   /** The annotation's text as a live range, if its reply is mounted. */
@@ -34,9 +45,14 @@ export interface HighlightLayer {
 const BADGE = 18;
 const REFRESH_EVERY_MS = 1000;
 
-export function installHighlights(store: AnnotationStore, key: string): HighlightLayer {
+export function installHighlights(
+  store: AnnotationStore,
+  key: string,
+  options: HighlightOptions = {},
+): HighlightLayer {
   const name = `paseo-annotate-${key}`;
   const draftName = `${name}-draft`;
+  const activeName = `${name}-active`;
   const flashName = `${name}-flash`;
   const supported = typeof Highlight === "function" && Boolean(window.CSS?.highlights);
 
@@ -45,6 +61,7 @@ export function installHighlights(store: AnnotationStore, key: string): Highligh
   style.textContent = [
     `::highlight(${name}) { background-color: rgba(56, 139, 253, 0.26); }`,
     `::highlight(${draftName}) { background-color: rgba(56, 139, 253, 0.18); }`,
+    `::highlight(${activeName}) { background-color: rgba(56, 139, 253, 0.36); }`,
     `::highlight(${flashName}) { background-color: rgba(56, 139, 253, 0.55); }`,
   ].join("\n");
   document.head.appendChild(style);
@@ -65,8 +82,12 @@ export function installHighlights(store: AnnotationStore, key: string): Highligh
   shadow.innerHTML = `<style>
 :host { all: initial; }
 .badge {
+  all: unset;
   position: fixed;
   box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-width: ${BADGE}px;
   height: ${BADGE}px;
   padding: 0 4px;
@@ -77,8 +98,29 @@ export function installHighlights(store: AnnotationStore, key: string): Highligh
   font: 600 10px/14px system-ui, -apple-system, sans-serif;
   text-align: center;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  pointer-events: auto;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transform-origin: center;
+  transition: transform 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+}
+.badge:hover {
+  background: #2563eb;
+  transform: scale(1.12);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+.badge.active {
+  background: #2563eb;
+  transform: scale(1.08);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.35), 0 1px 3px rgba(0, 0, 0, 0.25);
 }
 .badge[hidden] { display: none; }
+:host([data-dragging]) .badge { pointer-events: none; }
+@media (prefers-reduced-motion: reduce) {
+  .badge { transition: none; }
+  .badge:hover, .badge.active { transform: none; }
+}
 </style>`;
   document.body.appendChild(overlay);
 
@@ -86,6 +128,7 @@ export function installHighlights(store: AnnotationStore, key: string): Highligh
   const ranges = new Map<string, any>();
   const badges = new Map<string, any>();
   let draft: any | null = null;
+  let activeId: string | null = null;
   let flashTimer = 0;
   let flashedId: string | null = null;
   let frame = 0;
@@ -121,10 +164,25 @@ export function installHighlights(store: AnnotationStore, key: string): Highligh
   const showBadge = (id: string, text: string, position: { x: number; y: number } | null) => {
     let badge = badges.get(id);
     if (!badge) {
-      badge = document.createElement("div");
+      badge = document.createElement("button");
+      badge.type = "button";
+      badge.tabIndex = -1;
       badge.className = "badge";
+      badge.dataset.id = id;
       shadow.appendChild(badge);
       badges.set(id, badge);
+    }
+    badge.classList.toggle("active", id === activeId);
+    const label = options.badgeLabel?.() ?? "";
+    if (badge.dataset.label !== label) {
+      badge.dataset.label = label;
+      if (label) {
+        badge.setAttribute("title", label);
+        badge.setAttribute("aria-label", label);
+      } else {
+        badge.removeAttribute("title");
+        badge.removeAttribute("aria-label");
+      }
     }
     const key = position ? `${text}|${position.x}|${position.y}` : `${text}|hidden`;
     if (badge.dataset.key === key) return;
@@ -164,6 +222,7 @@ export function installHighlights(store: AnnotationStore, key: string): Highligh
       window.clearTimeout(flashTimer);
       flashedId = null;
     }
+    if (activeId && !live.has(activeId)) activeId = null;
     for (const [id, badge] of badges) {
       if (live.has(id)) continue;
       badge.remove();
@@ -171,6 +230,7 @@ export function installHighlights(store: AnnotationStore, key: string): Highligh
       ranges.delete(id);
     }
     const painted: any[] = [];
+    let activeRange: any | null = null;
     const taken = new Set<string>();
     for (const annotation of annotations) {
       let position: { x: number; y: number } | null = null;
@@ -178,6 +238,7 @@ export function installHighlights(store: AnnotationStore, key: string): Highligh
         const range = locate(annotation);
         if (range) {
           painted.push(range);
+          if (annotation.id === activeId) activeRange = range;
           position = badgePosition(range, taken);
         }
       } catch {
@@ -188,6 +249,8 @@ export function installHighlights(store: AnnotationStore, key: string): Highligh
     if (supported) {
       if (painted.length) window.CSS.highlights.set(name, new Highlight(...painted));
       else window.CSS.highlights.delete(name);
+      if (activeRange) window.CSS.highlights.set(activeName, new Highlight(activeRange));
+      else window.CSS.highlights.delete(activeName);
       const draftLive = draft && draft.startContainer.isConnected && draft.endContainer.isConnected;
       if (draftLive) window.CSS.highlights.set(draftName, new Highlight(draft));
       else window.CSS.highlights.delete(draftName);
@@ -197,6 +260,28 @@ export function installHighlights(store: AnnotationStore, key: string): Highligh
 
   const schedule = () => {
     if (frame === 0) frame = window.requestAnimationFrame(refresh);
+  };
+
+  // Prevent badge presses from clearing text selection or moving focus into the shadow root.
+  const onShadowMouseDown = (event: any) => {
+    if (elementFrom(event.target)?.closest?.(".badge")) event.preventDefault();
+  };
+  const onShadowClick = (event: any) => {
+    const target = elementFrom(event.target)?.closest?.(".badge");
+    const id: string | undefined = target?.dataset?.id;
+    if (!id) return;
+    event.stopPropagation();
+    options.onBadgeClick?.(id);
+  };
+  shadow.addEventListener("mousedown", onShadowMouseDown);
+  shadow.addEventListener("click", onShadowClick);
+
+  // While dragging a selection across chat text, let the pointer pass through badges.
+  const clearDragging = () => {
+    overlay.removeAttribute("data-dragging");
+  };
+  const onDocPointerDown = (event: any) => {
+    if (event.target !== overlay && store.size > 0) overlay.setAttribute("data-dragging", "");
   };
 
   /** Text and rows anywhere count; style changes only inside a chat (the list moves rows by style). */
@@ -221,12 +306,21 @@ export function installHighlights(store: AnnotationStore, key: string): Highligh
         attributes: true,
         attributeFilter: ["style"],
       });
+      document.addEventListener("pointerdown", onDocPointerDown, true);
+      window.addEventListener("pointerup", clearDragging, true);
+      window.addEventListener("pointercancel", clearDragging, true);
+      window.addEventListener("blur", clearDragging);
       window.addEventListener("scroll", schedule, true);
       window.addEventListener("resize", schedule);
       timer = window.setInterval(schedule, REFRESH_EVERY_MS);
     } else if (!needed && watching()) {
       observer.disconnect();
       observer = null;
+      clearDragging();
+      document.removeEventListener("pointerdown", onDocPointerDown, true);
+      window.removeEventListener("pointerup", clearDragging, true);
+      window.removeEventListener("pointercancel", clearDragging, true);
+      window.removeEventListener("blur", clearDragging);
       window.removeEventListener("scroll", schedule, true);
       window.removeEventListener("resize", schedule);
       window.clearInterval(timer);
@@ -237,8 +331,14 @@ export function installHighlights(store: AnnotationStore, key: string): Highligh
   schedule();
 
   return {
+    element: overlay,
     setDraft(range) {
       draft = range ? range.cloneRange() : null;
+      schedule();
+    },
+    setActive(id) {
+      if (activeId === id) return;
+      activeId = id;
       schedule();
     },
     ignore(element) {
@@ -272,6 +372,12 @@ export function installHighlights(store: AnnotationStore, key: string): Highligh
       unsubscribe();
       if (frame) window.cancelAnimationFrame(frame);
       if (observer) observer.disconnect();
+      shadow.removeEventListener("mousedown", onShadowMouseDown);
+      shadow.removeEventListener("click", onShadowClick);
+      document.removeEventListener("pointerdown", onDocPointerDown, true);
+      window.removeEventListener("pointerup", clearDragging, true);
+      window.removeEventListener("pointercancel", clearDragging, true);
+      window.removeEventListener("blur", clearDragging);
       window.removeEventListener("scroll", schedule, true);
       window.removeEventListener("resize", schedule);
       window.clearInterval(timer);
@@ -279,6 +385,7 @@ export function installHighlights(store: AnnotationStore, key: string): Highligh
       if (supported) {
         window.CSS.highlights.delete(name);
         window.CSS.highlights.delete(draftName);
+        window.CSS.highlights.delete(activeName);
         window.CSS.highlights.delete(flashName);
       }
       overlay.remove();

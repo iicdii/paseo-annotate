@@ -78,6 +78,26 @@ test("listeners hear changes only when something changed", () => {
   assert.equal(calls, 1);
 });
 
+test("update changes comment while preserving number, owner, and createdAt", () => {
+  const store = new AnnotationStore();
+  const original = make("x", "a", 2, "h1");
+  store.add(original);
+  let calls = 0;
+  store.subscribe(() => (calls += 1));
+  const updated = store.update("x", { comment: "edited" });
+  assert.equal(calls, 1);
+  assert.equal(updated?.comment, "edited");
+  assert.equal(updated?.number, original.number);
+  assert.equal(updated?.owner, original.owner);
+  assert.equal(updated?.createdAt, original.createdAt);
+  assert.equal(store.get("x")?.comment, "edited");
+  assert.equal(store.update("missing", { comment: "ignored" }), undefined);
+  assert.equal(calls, 1);
+  const removed = store.reconcile("h1", "a", [{ id: "x" }], () => undefined);
+  assert.deepEqual(removed, []);
+  assert.equal(store.get("x")?.comment, "edited");
+});
+
 class MemoryStorage implements KeyValueStorage {
   data = new Map<string, string>();
   getItem(key: string) {
@@ -161,4 +181,14 @@ test("cache drops entries with a broken shape", () => {
   assert.equal(cache.get("bad"), undefined);
   assert.equal(cache.get("w"), undefined);
   assert.equal(cache.get("junk"), undefined);
+});
+
+test("cache overwrite persists edited comment across reload", () => {
+  const storage = new MemoryStorage();
+  const cache = new AnnotationCache(storage, () => clock);
+  const original = { ...make("x"), comment: "before", createdAt: clock };
+  cache.put(original);
+  cache.put({ ...original, comment: "after" });
+  const reloaded = new AnnotationCache(storage, () => clock);
+  assert.equal(reloaded.get("x")?.comment, "after");
 });

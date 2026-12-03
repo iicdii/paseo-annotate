@@ -13,7 +13,7 @@
 
 | 항목 | 내용 |
 | --- | --- |
-| 칩 추가와 삭제 | `client.composers({ agentId })`의 `addAttachment`와 `removeAttachment`를 사용한다. 등록한 첨부 소스만 허용하며, update API는 없다. |
+| 칩 추가와 삭제 | `client.composers({ agentId })`의 `addAttachment`와 `removeAttachment`를 사용한다. 등록한 첨부 소스만 허용하며 update API는 없다. `addAttachment`는 같은 `item.id`가 이미 있으면 무시하고, `composer.attachments`는 호출 시점의 이 플러그인 전용 스냅샷이다. |
 | 칩 렌더링 | Paseo 앱의 `PluginResourceAttachmentPill`이 소스 아이콘, `item.title`, 부제(`${source.title} ${item.identifier}`), 삭제(X) 버튼을 렌더링한다. |
 | 칩 클릭 | 앱이 `openExternalUrl(item.url)`을 호출하며, 칩 본문(`[data-testid="composer-plugin-resource-attachment-pill"]`)의 `click` 이벤트는 `document` capture 단계까지 전파된다. `paseo-annotate://` 커스텀 스킴은 Paseo 0.18.2 실환경에서 오류 없이 무시된다. |
 | 프롬프트 전송 | 데몬의 `buildAgentPrompt`가 메인 텍스트 블록 뒤에 첨부 블록을 순서대로 붙이고, 각 프로바이더가 `attachment.text`를 전달한다. |
@@ -40,14 +40,15 @@ client/
   i18n-resources.ts      9개 언어 UI 번역 리소스
   source.ts              defineAttachmentSource 정의 (번역 PluginMessage 사용)
   anchor.ts              문맥 기반 재앵커링 순수 함수 (captureAnchor, findAnchor)
+  edit-plan.ts           코멘트 수정 판정, 제출 버튼 톤, 꼬리 칩 재추가 계획 순수 함수
   jump-plan.ts           가상화 목록 스크롤 방향, 비율 추정, 칩 번호 파싱 순수 함수
-  store.ts               AnnotationStore(단조 증가 번호, reconcile), AnnotationCache(localStorage)
-  runtime.ts             호스트별 인스턴스 등록, globalThis 공유 코디네이터, 칩 동기화, 포커스 보고
+  store.ts               AnnotationStore(단조 증가 번호, update, reconcile), AnnotationCache(localStorage)
+  runtime.ts             호스트별 인스턴스 등록, globalThis 공유 코디네이터, 칩 추가·수정·동기화, 포커스 보고
   dom/
     host.ts              Paseo 앱 DOM 셀렉터 계약, 호스트 마크다운 복사, 테마 팔레트 추출
     text.ts              TreeWalker 텍스트 인덱싱, 오프셋 계산, Range 복원
-    selection.ts         선택 감지, 선택 막대, 코멘트 카드 (shadow root + slotted textarea)
-    highlights.ts        CSS Custom Highlight, 번호 배지 오버레이, 재앵커링 루프, 원문 강조
+    selection.ts         선택 감지, 선택 막대, 코멘트 추가·수정 카드 (shadow root + slotted textarea)
+    highlights.ts        CSS Custom Highlight, 인터랙티브 번호 배지 오버레이, 재앵커링 루프, 원문 강조
     jump.ts              칩 클릭 감지, 가상화 목록 탐색 스크롤, 사용자 입력 취소
 server/
   search.ts              최근 에이전트 타임라인 문단 검색과 포커스 힌트 관리
@@ -144,10 +145,17 @@ Comment:
 - 대상 답변이 가상화로 빠져 있으면 저장한 `rowIndex`를 전체 행 수 대비 비율로 환산해 추정 위치로 먼저 이동한 뒤, 행이 다시 그려질 때까지 기다리며 화면 높이의 85%씩 최대 80회 탐색한다. 방향이 바뀌면 단계 크기를 절반씩(최소 30%) 줄이고, 한쪽 끝에 닿으면 반대 방향으로 1회 전환한다.
 - 대화가 맨 아래에 고정되어 있으면 `scrollTop` 변경이 앱에 의해 되돌려지므로, 이동 전마다 위쪽 합성 `WheelEvent`(`deltaY: -120`)를 보내 고정을 푼다. 사용자 입력 취소 리스너(`wheel`, `pointerdown`, `touchstart`, `keydown`)는 `event.isTrusted`가 참인 이벤트만 받아 탐색을 중단한다. 탭 전환으로 스크롤 컨테이너가 숨겨져도 탐색을 중단한다.
 
+### 코멘트 수정
+
+- 답변 본문의 번호 배지에 마우스를 올리면 호버 효과가 표시되고, 클릭하면 `selection.ts`의 편집 모드(`data-mode="edit"`)가 인용 구절 위쪽(공간 부족 시 아래쪽)에 컴팩트한 pill 입력창으로 열린다.
+- 편집 중에는 해당 배지와 하이라이트(`paseo-annotate-0-active`)가 강조되며, 텍스트가 비어 있으면 제출 버튼이 muted 톤으로 표시되지만 비활성화되지 않아 빈 문자열 제출(코멘트 삭제)이 가능하다.
+- 저장 시 `planRewrite`(`client/edit-plan.ts`)로 대상 칩과 그 뒤의 이 플러그인 칩들을 제거한 뒤 같은 `id`로 재추가해 순서를 유지하고, `AnnotationStore.update`와 `AnnotationCache.put`을 함께 갱신한다.
+- clean 상태에서는 같은 배지 재클릭·바깥 클릭·`Esc`·칩 삭제 시 창이 닫히며, dirty 상태에서는 바깥/배지 클릭으로 내용이 사라지지 않고 `Esc`로만 취소한다.
+
 ### 하이라이트와 번호 배지
 
 - `CSS.highlights.set("paseo-annotate-0", new Highlight(...))`로 텍스트를 강조하고, 스타일 규칙은 `document.head`의 `<style>` 태그 하나로 주입한다.
-- 번호 배지는 `document.body` 아래의 `position: fixed` shadow root 오버레이에 그린다. 위치는 Range 마지막 비어 있지 않은 rect의 끝(LTR은 오른쪽, RTL은 왼쪽)이며, 같은 끝에 겹치는 배지는 옆으로 밀어 배치한다.
+- 번호 배지는 `document.body` 아래의 `position: fixed` shadow root 오버레이에 `<button type="button" tabindex="-1">`로 그린다. 오버레이는 `pointer-events: none`을 유지하고 배지만 `pointer-events: auto`를 가지며, 본문 텍스트 드래그 중에는 `data-dragging` 속성으로 배지 포인터 이벤트를 일시 해제한다. 위치는 Range 마지막 비어 있지 않은 rect의 끝(LTR은 오른쪽, RTL은 왼쪽)이며, 같은 끝에 겹치는 배지는 옆으로 밀어 배치한다.
 - 배지가 해당 채팅 스크롤 컨테이너(`[data-testid="agent-chat-scroll"]`)의 경계 밖으로 나가거나 비활성 탭(`display: none`)에 있으면 숨긴다.
 - 기존 Range가 DOM에 연결되어 있고 `range.toString() === annotation.rangeText`이면 재탐색을 생략한다. 무효해졌으면 `findReply(messageId, agentId)`로 행을 찾고 `findAnchor`의 4단계 폴백(`prefix+anchor+suffix`, `prefix+anchor`, `anchor+suffix`, `anchor`)으로 Range를 복원한다.
 - `MutationObserver`, `scroll`, `resize`, 1초 갱신 타이머는 표시할 인용이나 작성 중인 draft가 있을 때만 동작하고, 모두 사라지면 즉시 해제한다. `style` 속성 변경은 채팅 스크롤 컨테이너 내부일 때만 갱신을 예약한다.

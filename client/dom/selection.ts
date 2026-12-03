@@ -1,9 +1,22 @@
 import { captureAnchor, type Anchor } from "../anchor";
-import { agentIdFor, codeOf, elementOf, hostMarkdown, paletteFor, replyOf, rowIndexOf } from "./host";
+import { decideEdit, isCommentDirty, submitButtonTone } from "../edit-plan";
+import type { Annotation } from "../store";
+import {
+  CHAT_SCROLL,
+  agentIdFor,
+  codeOf,
+  elementOf,
+  hostMarkdown,
+  isVisible,
+  paletteFor,
+  replyOf,
+  rowIndexOf,
+  visibleAgentIds,
+} from "./host";
 import { indexText, offsetIn } from "./text";
 
 /*
- * The selection bar ("Add to chat", "Copy") and the comment card.
+ * The selection bar ("Add to chat", "Copy") and the comment card (add & edit).
  *
  * Both live in a shadow root on `document.body`, so the host's CSS does not
  * restyle them. The comment field is the exception: a light-DOM textarea
@@ -34,8 +47,15 @@ export interface SelectionCallbacks {
   canAnnotate(agentId: string): boolean;
   /** Adds the chip. Resolves to an error message, or null when it worked. */
   add(capture: Capture, comment: string): string | null;
+  /** Updates an existing annotation's comment. Resolves to an error message, or null when it worked. */
+  edit(id: string, comment: string): string | null;
   copy(text: string): Promise<void>;
   setDraft(range: any | null): void;
+  setActive(id: string | null): void;
+  rangeFor(annotation: Annotation): any | null;
+  annotation(id: string): Annotation | undefined;
+  isBadgeEvent(event: any): boolean;
+  subscribeStore(listener: () => void): () => void;
 }
 
 export type TextKey =
@@ -43,10 +63,19 @@ export type TextKey =
   | "bar.add"
   | "bar.copy"
   | "bar.copied"
+  | "badge.edit"
   | "card.placeholder"
   | "card.submit"
+  | "card.save"
   | "errors.noComposer"
+  | "errors.annotationGone"
   | "source.title";
+
+export interface SelectionLayer {
+  element: any;
+  openEdit(annotation: Annotation): void;
+  dispose(): void;
+}
 
 interface Pending {
   capture: Capture;
@@ -54,6 +83,12 @@ interface Pending {
   first: any;
   last: any;
   anchorElement: any;
+}
+
+interface Editing {
+  id: string;
+  agentId: string;
+  original: string;
 }
 
 const GAP = 8;
@@ -88,8 +123,14 @@ const STYLE = `
 }
 .bar { display: flex; align-items: center; gap: 2px; padding: 3px; }
 .card { display: none; flex-direction: column; gap: 8px; padding: 10px; width: min(420px, calc(100vw - 16px)); }
-.panel[data-mode="card"] .bar { display: none; }
-.panel[data-mode="card"] .card { display: flex; }
+.panel[data-mode="card"] .bar,
+.panel[data-mode="edit"] .bar { display: none; }
+.panel[data-mode="card"] .card,
+.panel[data-mode="edit"] .card { display: flex; }
+.panel[data-mode="edit"] { border-radius: 22px; background: var(--pa-field); }
+.panel[data-mode="edit"] .card { gap: 4px; padding: 6px 6px 6px 8px; width: min(380px, calc(100vw - 16px)); }
+.panel[data-mode="edit"] .quote { display: none; }
+.panel[data-mode="edit"] .error { padding: 0 8px 4px; }
 button {
   appearance: none;
   display: inline-flex;
@@ -125,11 +166,13 @@ button:disabled { opacity: 0.4; cursor: default; }
 slot[name="input"] { display: block; flex: 1 1 auto; min-width: 0; }
 .error { color: var(--pa-danger); font-size: 12px; overflow-wrap: anywhere; }
 .error:empty { display: none; }
-.primary { flex: 0 0 auto; width: 30px; height: 30px; padding: 0; justify-content: center; border-radius: 15px; background: var(--pa-fg); color: var(--pa-primary-fg); }
+.primary { flex: 0 0 auto; width: 30px; height: 30px; padding: 0; justify-content: center; border-radius: 15px; background: var(--pa-fg); color: var(--pa-primary-fg); transition: background-color 120ms ease, opacity 120ms ease; }
 .primary:hover:not(:disabled) { background: var(--pa-fg); opacity: 0.88; }
+.primary[data-tone="muted"] { background: var(--pa-faint); color: var(--pa-primary-fg); }
+.primary[data-tone="muted"]:hover:not(:disabled) { background: var(--pa-muted); opacity: 1; }
 `;
 
-export function installSelection(callbacks: SelectionCallbacks): { element: any; dispose(): void } {
+export function installSelection(callbacks: SelectionCallbacks): SelectionLayer {
   const host = document.createElement("div");
   host.setAttribute("data-paseo-annotate-bar", "");
   for (const [property, value] of [
@@ -179,10 +222,6 @@ export function installSelection(callbacks: SelectionCallbacks): { element: any;
     ["min-width", "0"],
     ["min-height", "30px"],
     ["max-height", "160px"],
-    ["padding", "5px 10px"],
-    ["border", "1px solid var(--pa-border)"],
-    ["border-radius", "15px"],
-    ["background", "var(--pa-field)"],
     ["color", "var(--pa-fg)"],
     ["font-family", "var(--pa-font)"],
     ["font-size", "13px"],
@@ -197,23 +236,41 @@ export function installSelection(callbacks: SelectionCallbacks): { element: any;
   ] as const) {
     field.style.setProperty(property, value, "important");
   }
+  const applyFieldStyle = (compact: boolean) => {
+    field.style.setProperty("padding", compact ? "5px 6px 5px 8px" : "5px 10px", "important");
+    field.style.setProperty("border", compact ? "0" : "1px solid var(--pa-border)", "important");
+    field.style.setProperty("border-radius", compact ? "0" : "15px", "important");
+    field.style.setProperty("background", compact ? "transparent" : "var(--pa-field)", "important");
+  };
+  applyFieldStyle(false);
   host.appendChild(field);
   document.body.appendChild(host);
 
-  type Mode = "hidden" | "bar" | "card";
+  type Mode = "hidden" | "bar" | "card" | "edit";
   let mode: Mode = "hidden";
   let disposed = false;
   let pending: Pending | null = null;
+  let editing: Editing | null = null;
   let scheduled = 0;
   let flash = 0;
+
+  const updateSubmitTone = () => {
+    const submitButton = button("submit");
+    if (mode !== "card" && mode !== "edit") {
+      submitButton.removeAttribute("data-tone");
+      return;
+    }
+    submitButton.setAttribute("data-tone", submitButtonTone(mode, field.value));
+  };
 
   const fillText = () => {
     bar.setAttribute("aria-label", callbacks.t("bar.label"));
     shadow.querySelector(".label-add").textContent = callbacks.t("bar.add");
     button("copy").setAttribute("title", callbacks.t("bar.copy"));
     button("copy").setAttribute("aria-label", callbacks.t("bar.copy"));
-    button("submit").setAttribute("title", callbacks.t("card.submit"));
-    button("submit").setAttribute("aria-label", callbacks.t("card.submit"));
+    const submitLabel = callbacks.t(mode === "edit" ? "card.save" : "card.submit");
+    button("submit").setAttribute("title", submitLabel);
+    button("submit").setAttribute("aria-label", submitLabel);
     field.placeholder = callbacks.t("card.placeholder");
   };
 
@@ -235,11 +292,15 @@ export function installSelection(callbacks: SelectionCallbacks): { element: any;
     window.clearTimeout(flash);
     mode = "hidden";
     pending = null;
+    editing = null;
     field.value = "";
     error.textContent = "";
+    applyFieldStyle(false);
+    button("submit").removeAttribute("data-tone");
     panel.setAttribute("data-mode", "bar");
     host.style.setProperty("display", "none", "important");
     callbacks.setDraft(null);
+    callbacks.setActive(null);
   };
 
   const applyPalette = (anchor: any) => {
@@ -249,11 +310,14 @@ export function installSelection(callbacks: SelectionCallbacks): { element: any;
   const showBar = (next: Pending) => {
     window.clearTimeout(flash);
     pending = next;
+    editing = null;
     mode = "bar";
     fillText();
+    applyFieldStyle(false);
     panel.setAttribute("data-mode", "bar");
     button("copy").innerHTML = svg(ICON.copy);
     applyPalette(next.anchorElement);
+    callbacks.setActive(null);
     host.style.setProperty("display", "block", "important");
     place(next.first, "above");
   };
@@ -261,17 +325,70 @@ export function installSelection(callbacks: SelectionCallbacks): { element: any;
   const openCard = () => {
     if (!pending) return;
     window.clearTimeout(flash);
+    editing = null;
     mode = "card";
+    fillText();
+    applyFieldStyle(false);
     panel.setAttribute("data-mode", "card");
     preview.textContent = pending.capture.preview;
     error.textContent = "";
     field.value = "";
+    updateSubmitTone();
+    callbacks.setActive(null);
     callbacks.setDraft(pending.range);
     place(pending.last, "below");
     field.focus({ preventScroll: true });
   };
 
+  const openEdit = (target: Annotation) => {
+    if (mode === "edit" && editing) {
+      if (isCommentDirty(editing.original, field.value)) {
+        field.focus({ preventScroll: true });
+        return;
+      }
+      if (editing.id === target.id) {
+        hide();
+        return;
+      }
+    }
+    const range = callbacks.rangeFor(target);
+    const anchorElement = range ? elementOf(range.startContainer) : null;
+    if (!range || !anchorElement) return;
+    window.clearTimeout(flash);
+    pending = null;
+    editing = { id: target.id, agentId: target.agentId, original: target.comment };
+    mode = "edit";
+    fillText();
+    applyFieldStyle(true);
+    panel.setAttribute("data-mode", "edit");
+    applyPalette(anchorElement);
+    field.value = target.comment;
+    error.textContent = "";
+    updateSubmitTone();
+    callbacks.setDraft(null);
+    callbacks.setActive(target.id);
+    host.style.setProperty("display", "block", "important");
+    place(range.getBoundingClientRect(), "above");
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(field.value.length, field.value.length);
+  };
+
   const submit = () => {
+    if (mode === "edit") {
+      if (!editing) return;
+      const decision = decideEdit(editing.original, field.value);
+      if (decision.kind === "unchanged") {
+        hide();
+        return;
+      }
+      const message = callbacks.edit(editing.id, decision.comment);
+      if (message) {
+        error.textContent = message;
+        return;
+      }
+      hide();
+      return;
+    }
     if (!pending) return;
     const message = callbacks.add(pending.capture, field.value);
     if (message) {
@@ -330,10 +447,11 @@ export function installSelection(callbacks: SelectionCallbacks): { element: any;
     submit();
   };
   field.addEventListener("keydown", onFieldKeyDown);
+  field.addEventListener("input", updateSubmitTone);
 
   const evaluate = () => {
     scheduled = 0;
-    if (mode === "card") return;
+    if (mode === "card" || mode === "edit") return;
     const next = readSelection(host, callbacks);
     if (next) showBar(next);
     else if (mode === "bar") hide();
@@ -345,13 +463,14 @@ export function installSelection(callbacks: SelectionCallbacks): { element: any;
   const inside = (event: any) => event.target !== null && host.contains(event.target);
 
   const onPointerDown = (event: any) => {
-    if (inside(event) || mode === "hidden") return;
+    if (inside(event) || callbacks.isBadgeEvent(event) || mode === "hidden") return;
     // A comment in progress survives a stray click; Escape discards it.
     if (mode === "card" && field.value.trim()) return;
+    if (mode === "edit" && editing && isCommentDirty(editing.original, field.value)) return;
     hide();
   };
   const onPointerUp = (event: any) => {
-    if (!inside(event)) schedule();
+    if (!inside(event) && !callbacks.isBadgeEvent(event)) schedule();
   };
   const onKeyUp = (event: any) => {
     if (event.shiftKey && !inside(event)) schedule();
@@ -362,13 +481,44 @@ export function installSelection(callbacks: SelectionCallbacks): { element: any;
     if (!selection || selection.isCollapsed) hide();
   };
   const onViewportChange = () => {
-    if (mode === "bar") schedule();
-    else if (mode === "card" && pending) {
+    if (mode === "bar") {
+      schedule();
+    } else if (mode === "card" && pending) {
       const rects = Array.from(pending.range.getClientRects()) as any[];
       const last = rects[rects.length - 1];
       if (last && (last.width > 0 || last.height > 0)) place(last, "below");
+    } else if (mode === "edit" && editing) {
+      if (!visibleAgentIds().includes(editing.agentId)) {
+        hide();
+        return;
+      }
+      const latest = callbacks.annotation(editing.id);
+      const range = latest ? callbacks.rangeFor(latest) : null;
+      if (range) {
+        const rect = range.getBoundingClientRect();
+        const scroller = elementOf(range.startContainer)?.closest(CHAT_SCROLL);
+        if (scroller && isVisible(scroller) && (rect.width > 0 || rect.height > 0)) {
+          const bounds = scroller.getBoundingClientRect();
+          if (rect.bottom >= bounds.top && rect.top <= bounds.bottom) {
+            place(rect, "above");
+            return;
+          }
+        }
+      }
+      if (!isCommentDirty(editing.original, field.value)) hide();
     }
   };
+
+  const onStoreChange = () => {
+    if (mode !== "edit" || !editing) return;
+    if (callbacks.annotation(editing.id)) return;
+    if (isCommentDirty(editing.original, field.value)) {
+      error.textContent = callbacks.t("errors.annotationGone");
+      return;
+    }
+    hide();
+  };
+  const unsubscribeStore = callbacks.subscribeStore(onStoreChange);
 
   document.addEventListener("pointerdown", onPointerDown, true);
   document.addEventListener("pointerup", onPointerUp, true);
@@ -379,8 +529,10 @@ export function installSelection(callbacks: SelectionCallbacks): { element: any;
 
   return {
     element: host,
+    openEdit,
     dispose() {
       disposed = true;
+      unsubscribeStore();
       window.clearTimeout(scheduled);
       window.clearTimeout(flash);
       document.removeEventListener("pointerdown", onPointerDown, true);
@@ -392,7 +544,9 @@ export function installSelection(callbacks: SelectionCallbacks): { element: any;
       panel.removeEventListener("mousedown", onPanelPointerDown);
       panel.removeEventListener("click", onPanelClick);
       field.removeEventListener("keydown", onFieldKeyDown);
+      field.removeEventListener("input", updateSubmitTone);
       callbacks.setDraft(null);
+      callbacks.setActive(null);
       host.remove();
     },
   };

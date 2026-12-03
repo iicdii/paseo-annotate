@@ -39,6 +39,7 @@
 | [ADR-009](adr/ADR-009-virtualized-jump-with-ratio-estimate-and-synthetic-wheel.md) | 가상화 채팅 목록에서 비율 추정과 합성 휠 이벤트를 이용한 원문 이동 | 승인됨 | 2026-12-02 |
 | [ADR-010](adr/ADR-010-rebuild-shared-ui-on-bundle-load.md) | 다중 호스트 공유 코디네이터와 리로드 시 새 번들의 UI 재구축 | 승인됨 | 2026-12-02 |
 | [ADR-011](adr/ADR-011-github-release-oidc-publishing.md) | GitHub Release 트리거와 npm Trusted Publishing(OIDC) 기반 배포 | 승인됨 | 2026-12-03 |
+| [ADR-012](adr/ADR-012-comment-edit-via-tail-reattach.md) | 꼬리 칩 재추가(tail re-attach) 방식의 인용 코멘트 수정 | 승인됨 | 2026-12-04 |
 
 ## CIR 목록
 
@@ -46,3 +47,4 @@
 | --- | --- | --- |
 | [CIR-001](cir/CIR-001-initial-annotation-plugin.md) | 인용 칩과 하이라이트 기능 최초 구현 | 2026-12-02 |
 | [CIR-002](cir/CIR-002-chip-click-jump-and-reload-takeover.md) | 칩 클릭 원문 이동, 리로드 UI 교체, 첨부 선택기 첫 화면 최적화 | 2026-12-02 |
+| [CIR-003](cir/CIR-003-badge-hover-and-comment-edit.md) | 번호 배지 호버 효과와 인라인 코멘트 수정 | 2026-12-04 |
