@@ -57,6 +57,10 @@ paseo plugin reload annotate
 - Always update `README.md` and `README.ko.md` together so both stay in sync.
 - `OVERVIEW.md` is the Paseo plugin registry listing page. Never include `paseo plugin add`, `npm install`, or `npm i` anywhere in `OVERVIEW.md` or `OVERVIEW.*.md`.
 
+## Release
+
+- Never run `npm publish` locally. To release, bump `version` in `package.json`, push a `vX.Y.Z` tag, and publish a GitHub Release — `.github/workflows/release.yml` runs tests and publishes to npm via OIDC.
+
 ## Public Repository Rules
 
 This is a public open-source repository. Never commit internal company information, private URLs, internal tool references, or personal data.

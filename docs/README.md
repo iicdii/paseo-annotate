@@ -38,6 +38,7 @@
 | [ADR-008](adr/ADR-008-pnpm-for-development.md) | 개발 패키지 매니저로 pnpm 사용 | 승인됨 | 2026-12-02 |
 | [ADR-009](adr/ADR-009-virtualized-jump-with-ratio-estimate-and-synthetic-wheel.md) | 가상화 채팅 목록에서 비율 추정과 합성 휠 이벤트를 이용한 원문 이동 | 승인됨 | 2026-12-02 |
 | [ADR-010](adr/ADR-010-rebuild-shared-ui-on-bundle-load.md) | 다중 호스트 공유 코디네이터와 리로드 시 새 번들의 UI 재구축 | 승인됨 | 2026-12-02 |
+| [ADR-011](adr/ADR-011-github-release-oidc-publishing.md) | GitHub Release 트리거와 npm Trusted Publishing(OIDC) 기반 배포 | 승인됨 | 2026-12-03 |
 
 ## CIR 목록
 

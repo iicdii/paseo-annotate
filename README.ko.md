@@ -2,6 +2,11 @@
 
 # Annotate for Paseo
 
+[![npm](https://img.shields.io/npm/v/paseo-annotate?label=npm&color=blue)](https://www.npmjs.com/package/paseo-annotate)
+[![paseo plugin](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fplugins.paseo.sh%2Fplugins%2Fiicdii%2Fannotate.json&query=%24.artifact.version&prefix=v&label=paseo%20plugin&color=blue&cacheSeconds=3600)](https://paseo.sh/plugins/iicdii/annotate)
+[![ci](https://img.shields.io/github/actions/workflow/status/iicdii/paseo-annotate/ci.yml?branch=main&label=ci)](https://github.com/iicdii/paseo-annotate/actions/workflows/ci.yml)
+[![license](https://img.shields.io/npm/l/paseo-annotate?label=license&color=blue)](LICENSE)
+
 프롬프트 입력창을 방해하지 않고 에이전트 답변을 여러 번 인용할 수 있게 도와주는 플러그인입니다. 문장을 선택하고 채팅에 추가를 누른 뒤 선택 사항인 코멘트를 적으면 해당 구절이 입력창 위의 칩으로 들어갑니다. 선택한 구절은 하이라이트로 남고 번호 배지도 함께 표시됩니다.
 
 플러그인 기능, 에이전트가 받는 텍스트 형식, 보관하는 데이터의 자세한 내용은 [OVERVIEW.md](OVERVIEW.md)를 확인하세요.
@@ -28,7 +33,13 @@
 
 ## 설치
 
-Paseo 0.18.2 이상이 필요합니다. **Settings → Plugins**에서 플러그인을 활성화한 뒤 아래 명령을 실행하세요.
+Paseo 0.18.2 이상이 필요합니다. **Settings → Plugins**에서 플러그인을 활성화한 뒤 Paseo 플러그인 레지스트리에서 설치하세요.
+
+```bash
+paseo plugin add iicdii/annotate
+```
+
+또는 npm에서 직접 설치할 수 있습니다.
 
 ```bash
 paseo plugin install npm:paseo-annotate

@@ -2,6 +2,11 @@
 
 # Annotate for Paseo
 
+[![npm](https://img.shields.io/npm/v/paseo-annotate?label=npm&color=blue)](https://www.npmjs.com/package/paseo-annotate)
+[![paseo plugin](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fplugins.paseo.sh%2Fplugins%2Fiicdii%2Fannotate.json&query=%24.artifact.version&prefix=v&label=paseo%20plugin&color=blue&cacheSeconds=3600)](https://paseo.sh/plugins/iicdii/annotate)
+[![ci](https://img.shields.io/github/actions/workflow/status/iicdii/paseo-annotate/ci.yml?branch=main&label=ci)](https://github.com/iicdii/paseo-annotate/actions/workflows/ci.yml)
+[![license](https://img.shields.io/npm/l/paseo-annotate?label=license&color=blue)](LICENSE)
+
 Quote multiple parts of an agent's reply without cluttering your prompt box. Select a passage, click **Add to chat**, add an optional comment, and it attaches as a chip above the input. Quoted passages stay highlighted in the reply with matching number badges.
 
 See [OVERVIEW.md](OVERVIEW.md) for what it does, what the agent receives, and the data it keeps.
@@ -28,7 +33,13 @@ See [OVERVIEW.md](OVERVIEW.md) for what it does, what the agent receives, and th
 
 ## Install
 
-Requires Paseo 0.18.2 or later. Enable plugins under **Settings → Plugins**, then:
+Requires Paseo 0.18.2 or later. Enable plugins under **Settings → Plugins**, then install from the Paseo plugin registry:
+
+```bash
+paseo plugin add iicdii/annotate
+```
+
+Or install directly from npm:
 
 ```bash
 paseo plugin install npm:paseo-annotate
