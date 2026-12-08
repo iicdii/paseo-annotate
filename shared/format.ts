@@ -6,6 +6,17 @@
  * is: one shape is easier for every model to read than nine.
  */
 
+export interface QuoteContext {
+  /** Nearest heading path above the selection (e.g. "Findings > Finding 1"), or null. */
+  section: string | null;
+  /** Short plain-text snippet before the selection (block boundaries preserved). */
+  before: string;
+  /** Short plain-text snippet after the selection (block boundaries preserved). */
+  after: string;
+  /** Present when the selected text appears more than once in the same reply. */
+  match: { index: number; total: number } | null;
+}
+
 export interface AnnotationText {
   /** Null for chips the attachment picker added: the daemon cannot know the next number. */
   number: number | null;
@@ -14,17 +25,50 @@ export interface AnnotationText {
   /** Set when the whole selection sits inside one code block, code span or tool output. */
   code: { language: string | null } | null;
   comment: string;
+  /** Disambiguation context, present when the quote repeats or is short. */
+  context?: QuoteContext | null;
 }
 
 /** The complete text sent to the agent for one annotation chip. */
 export function formatForAgent(annotation: AnnotationText): string {
   const header = annotation.number === null ? "[Annotation]" : `[Annotation ${annotation.number}]`;
   const lines = [header, formatQuote(annotation.quote, annotation.code)];
+  if (annotation.context) {
+    lines.push(...formatContextLines(annotation.context, annotation.quote));
+  }
   const comment = normalize(annotation.comment).trim();
   if (comment) {
     lines.push(comment.includes("\n") ? `Comment:\n${comment}` : `Comment: ${comment}`);
   }
   return lines.join("\n");
+}
+
+function formatContextLines(context: QuoteContext, quote: string): string[] {
+  const lines: string[] = [];
+  const section = collapseInline(context.section ?? "");
+  if (section) lines.push(`Section: ${section}`);
+  const before = collapseInline(context.before);
+  const after = collapseInline(context.after);
+  const match = context.match && context.match.total > 1 ? context.match : null;
+  if (before || after) {
+    const marker = clipInline(plainText(quote) || quote, 60);
+    const snippet = [before, `⟦${marker}⟧`, after].filter(Boolean).join(" ");
+    const label = match ? `Context (match ${match.index} of ${match.total} in that reply):` : "Context:";
+    lines.push(`${label} ${snippet}`);
+  } else if (match) {
+    lines.push(`Context: match ${match.index} of ${match.total} in that reply`);
+  }
+  return lines;
+}
+
+function collapseInline(text: string): string {
+  return normalize(text).replace(/\s+/g, " ").trim();
+}
+
+function clipInline(text: string, max: number): string {
+  const line = collapseInline(text);
+  const chars = Array.from(line);
+  return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : line;
 }
 
 /**

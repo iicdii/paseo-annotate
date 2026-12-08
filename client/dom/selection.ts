@@ -1,4 +1,6 @@
+import type { QuoteContext } from "../../shared/format";
 import { captureAnchor, type Anchor } from "../anchor";
+import { buildQuoteContext } from "../context";
 import { decideEdit, isCommentDirty, submitButtonTone } from "../edit-plan";
 import type { Annotation } from "../store";
 import {
@@ -13,7 +15,7 @@ import {
   rowIndexOf,
   visibleAgentIds,
 } from "./host";
-import { indexText, offsetIn } from "./text";
+import { extractBlocks, indexText, offsetIn } from "./text";
 
 /*
  * The selection bar ("Add to chat", "Copy") and the comment card (add & edit).
@@ -35,6 +37,7 @@ export interface Capture {
   rowIndex: number | null;
   quote: string;
   code: { language: string | null } | null;
+  context: QuoteContext | null;
   anchor: Anchor;
   rangeText: string;
   preview: string;
@@ -582,6 +585,7 @@ function readSelection(ignore: any, callbacks: SelectionCallbacks): Pending | nu
   const from = offsetIn(reply.root, range.startContainer, range.startOffset);
   const to = offsetIn(reply.root, range.endContainer, range.endOffset);
   const rangeText = String(range.toString());
+  const context = buildQuoteContext(extractBlocks(index), index.text, from, to);
 
   return {
     capture: {
@@ -590,6 +594,7 @@ function readSelection(ignore: any, callbacks: SelectionCallbacks): Pending | nu
       rowIndex: rowIndexOf(reply.row),
       quote: hostMarkdown(start) ?? rangeText,
       code: codeOf(range),
+      context,
       anchor: captureAnchor(index.text, from, to),
       rangeText,
       preview,

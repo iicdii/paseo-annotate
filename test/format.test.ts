@@ -50,3 +50,69 @@ test("plain text drops Markdown markers", async () => {
   assert.equal(plainText("- 하나\n- 둘").replace(/\n/g, " "), "하나 둘");
   assert.equal(plainText("```ts\nconst a = 1;\n```").trim(), "const a = 1;");
 });
+
+test("includes section, match index, and surrounding context between quote and comment", () => {
+  assert.equal(
+    formatForAgent({
+      number: 1,
+      quote: "**리뷰 초안**",
+      code: null,
+      context: {
+        section: "Findings > Finding 1",
+        before: "…이전 결제 수단이 그대로 노출됩니다.",
+        after: "onSuccess에서 invalidate()를 호출해 주세요…",
+        match: { index: 1, total: 3 },
+      },
+      comment: "이거 리뷰로 대신 남겨줘",
+    }),
+    [
+      "[Annotation 1]",
+      "> **리뷰 초안**",
+      "Section: Findings > Finding 1",
+      "Context (match 1 of 3 in that reply): …이전 결제 수단이 그대로 노출됩니다. ⟦리뷰 초안⟧ onSuccess에서 invalidate()를 호출해 주세요…",
+      "Comment: 이거 리뷰로 대신 남겨줘",
+    ].join("\n"),
+  );
+});
+
+test("omits section and match qualifier when absent", () => {
+  assert.equal(
+    formatForAgent({
+      number: 1,
+      quote: "onSuccess",
+      code: { language: null },
+      context: {
+        section: null,
+        before: "",
+        after: "콜백에서 캐시를 무효화합니다.",
+        match: null,
+      },
+      comment: "",
+    }),
+    "[Annotation 1]\n> `onSuccess`\nContext: ⟦onSuccess⟧ 콜백에서 캐시를 무효화합니다.",
+  );
+});
+
+test("handles match-only context when no surrounding text exists", () => {
+  assert.equal(
+    formatForAgent({
+      number: 2,
+      quote: "확인",
+      code: null,
+      context: {
+        section: null,
+        before: "",
+        after: "",
+        match: { index: 2, total: 2 },
+      },
+      comment: "",
+    }),
+    "[Annotation 2]\n> 확인\nContext: match 2 of 2 in that reply",
+  );
+});
+
+test("null context produces the exact same output as omitted context", () => {
+  const withoutContext = formatForAgent({ number: 1, quote: "hello", code: null, comment: "note" });
+  const withNull = formatForAgent({ number: 1, quote: "hello", code: null, context: null, comment: "note" });
+  assert.equal(withNull, withoutContext);
+});

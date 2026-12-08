@@ -163,6 +163,7 @@ export function installAnnotations(client: PluginClientContext): () => void {
         rowIndex: capture.rowIndex,
         quote: capture.quote,
         code: capture.code,
+        context: capture.context,
         comment: comment.trim(),
         anchor: capture.anchor,
         rangeText: capture.rangeText,

@@ -12,7 +12,7 @@ Each chip adds a block after your message:
 Comment: your comment
 ```
 
-The format is the same in every app language. Code selections keep a code fence. Formatting such as lists, emphasis and links is kept as Markdown when Paseo can serialize the selection.
+The format is the same in every app language. Code selections keep a code fence. Formatting such as lists, emphasis and links is kept as Markdown when Paseo can serialize the selection. When the selected text is short or appears more than once in the same reply, the block also includes the nearest heading and a short snippet of surrounding text so the agent can tell which occurrence you meant.
 
 ## Attaching from earlier replies
 
@@ -20,7 +20,7 @@ The composer's attachment menu gets an Annotation entry. It searches paragraphs 
 
 ## Data
 
-Selected text and comments go to the agent's provider with your message, like anything else you send. The attachment search reads recent chat history on the daemon. To restore highlights after the app reloads, the app keeps the passage, comment and position of each annotation in local storage for up to seven days. Nothing is sent anywhere else.
+Selected text, optional brief surrounding context from the same reply, and your comments go to the agent's provider with your message, like anything else you send. The attachment search reads recent chat history on the daemon. To restore highlights after the app reloads, the app keeps the passage, surrounding context, comment and position of each annotation in local storage for up to seven days. Nothing is sent anywhere else.
 
 ## Requirements and limits
 

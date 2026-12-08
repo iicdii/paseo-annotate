@@ -1,3 +1,4 @@
+import type { QuoteContext } from "../shared/format";
 import type { Anchor } from "./anchor";
 
 /**
@@ -21,6 +22,8 @@ export interface Annotation {
   rowIndex: number | null;
   quote: string;
   code: { language: string | null } | null;
+  /** Disambiguation context sent to the agent when the quote repeats or is short. */
+  context?: QuoteContext | null;
   comment: string;
   anchor: Anchor;
   /** `range.toString()` when it was made: a cheap check that a live range still holds. */
@@ -222,7 +225,9 @@ export class AnnotationCache {
       const parsed = raw ? (JSON.parse(raw) as unknown) : null;
       if (parsed && typeof parsed === "object") {
         for (const [id, value] of Object.entries(parsed as Record<string, unknown>)) {
-          if (isAnnotation(value) && value.id === id && this.fresh(value)) entries[id] = { ...value, rowIndex: value.rowIndex ?? null };
+          if (isAnnotation(value) && value.id === id && this.fresh(value)) {
+            entries[id] = { ...value, rowIndex: value.rowIndex ?? null, context: value.context ?? null };
+          }
         }
       }
     } catch {
@@ -265,11 +270,30 @@ function isAnnotation(value: unknown): value is Annotation {
     typeof item.rangeText === "string" &&
     Number.isFinite(item.createdAt) &&
     (code === null || (typeof code === "object" && code !== null)) &&
+    (item.context === undefined || item.context === null || isQuoteContext(item.context)) &&
     Boolean(anchor) &&
     typeof anchor!.anchorText === "string" &&
     anchor!.anchorText.length > 0 &&
     typeof anchor!.prefix === "string" &&
     typeof anchor!.suffix === "string" &&
     Number.isInteger(anchor!.startOffset)
+  );
+}
+
+function isQuoteContext(value: unknown): value is QuoteContext {
+  if (!value || typeof value !== "object") return false;
+  const ctx = value as Partial<QuoteContext>;
+  const match = ctx.match as { index?: unknown; total?: unknown } | null | undefined;
+  return (
+    (ctx.section === null || typeof ctx.section === "string") &&
+    typeof ctx.before === "string" &&
+    typeof ctx.after === "string" &&
+    (match === null ||
+      (typeof match === "object" &&
+        match !== null &&
+        Number.isInteger(match.index) &&
+        (match.index as number) > 0 &&
+        Number.isInteger(match.total) &&
+        (match.total as number) >= (match.index as number)))
   );
 }

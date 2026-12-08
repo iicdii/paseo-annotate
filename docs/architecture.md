@@ -40,13 +40,14 @@ client/
   i18n-resources.ts      9개 언어 UI 번역 리소스
   source.ts              defineAttachmentSource 정의 (번역 PluginMessage 사용)
   anchor.ts              문맥 기반 재앵커링 순수 함수 (captureAnchor, findAnchor)
+  context.ts             반복·짧은 인용의 섹션 경로·주변 문맥·출현 순번 계산 순수 함수
   edit-plan.ts           코멘트 수정 판정, 제출 버튼 톤, 꼬리 칩 재추가 계획 순수 함수
   jump-plan.ts           가상화 목록 스크롤 방향, 비율 추정, 칩 번호 파싱 순수 함수
   store.ts               AnnotationStore(단조 증가 번호, update, reconcile), AnnotationCache(localStorage)
   runtime.ts             호스트별 인스턴스 등록, globalThis 공유 코디네이터, 칩 추가·수정·동기화, 포커스 보고
   dom/
-    host.ts              Paseo 앱 DOM 셀렉터 계약, 호스트 마크다운 복사, 테마 팔레트 추출
-    text.ts              TreeWalker 텍스트 인덱싱, 오프셋 계산, Range 복원
+    host.ts              Paseo 앱 DOM 셀렉터 계약(블록·헤딩 판별 포함), 호스트 마크다운 복사, 테마 팔레트 추출
+    text.ts              TreeWalker 텍스트 인덱싱, 오프셋 계산, Range 복원, 캡처 시점 블록 그룹핑
     selection.ts         선택 감지, 선택 막대, 코멘트 추가·수정 카드 (shadow root + slotted textarea)
     highlights.ts        CSS Custom Highlight, 인터랙티브 번호 배지 오버레이, 재앵커링 루프, 원문 강조
     jump.ts              칩 클릭 감지, 가상화 목록 탐색 스크롤, 사용자 입력 취소
@@ -68,6 +69,13 @@ interface Anchor {
   startOffset: number;  // 메시지 텍스트 내 시작 오프셋 (반복 문장 구분)
 }
 
+interface QuoteContext {
+  section: string | null; // 상위 마크다운 헤딩 경로(최대 2단계), 없으면 null
+  before: string;         // 블록 경계를 보존한 앞 문맥 (최대 70자)
+  after: string;          // 블록 경계를 보존한 뒤 문맥 (최대 80자)
+  match: { index: number; total: number } | null; // 같은 답변 내 2회 이상 등장 시 순번
+}
+
 interface Annotation {
   id: string;           // crypto.randomUUID(), attachment item.id와 동일
   owner: string;        // 이 칩을 소유한 호스트 인스턴스 토큰
@@ -77,6 +85,7 @@ interface Annotation {
   rowIndex: number | null; // 캡처 시점 행 순번(data-index), 없으면 null
   quote: string;        // 에이전트 전송용 원문 (hostMarkdown 우선, 실패 시 평문)
   code: { language: string | null } | null;
+  context?: QuoteContext | null; // 반복·짧은 인용 시 에이전트 구분용 위치 문맥
   comment: string;      // 선택 사항 (빈 문자열 허용)
   anchor: Anchor;
   rangeText: string;    // 캡처 시점 range.toString() (기존 Range 유효성 확인용)
@@ -85,7 +94,7 @@ interface Annotation {
 ```
 
 - 컴포저의 `attachments` 목록이 칩 존재 여부의 진실의 원천이다. `AnnotationStore`는 그 위에 번호와 본문 앵커 정보를 유지한다.
-- `AnnotationCache`는 `localStorage`의 단일 키 `paseo-annotate:v1`에 최대 200개 항목을 7일 TTL로 저장한다. 최초 1회 읽은 뒤 메모리에서 유지하고 변경 시에만 기록하며, `localStorage` 접근 오류는 무시한다. `rowIndex`가 없는 예전 캐시 항목은 `null`로 읽는다.
+- `AnnotationCache`는 `localStorage`의 단일 키 `paseo-annotate:v1`에 최대 200개 항목을 7일 TTL로 저장한다. 최초 1회 읽은 뒤 메모리에서 유지하고 변경 시에만 기록하며, `localStorage` 접근 오류는 무시한다. `rowIndex`나 `context`가 없는 예전 캐시 항목은 `null`로 읽는다.
 
 ### Attachment Item과 전송 텍스트
 
@@ -116,6 +125,7 @@ Comment:
 ```
 
 - 번호가 없는 선택기 칩은 헤더를 `[Annotation]`으로 쓴다.
+- 같은 답변 안에 선택한 구절이 2회 이상 등장하거나 40자 미만의 짧은 한 줄 인용이면 인용문과 `Comment:` 사이에 `Section:`(감지 시)과 `Context:`(중복 시 `match i of n in that reply` 포함) 줄을 조건부로 붙인다. 긴 고유 문단은 기존 형식을 유지한다.
 - 코멘트가 비어 있으면 `Comment:` 줄을 생략한다. 한 줄 코멘트는 `Comment: 내용` 형식으로 쓴다.
 - 여러 줄 코드 선택은 본문 안에서 가장 긴 백틱 연속보다 하나 긴 코드 펜스로 감싸며, 한 줄 코드는 인용된 인라인 코드 스팬으로 감싼다.
 

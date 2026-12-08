@@ -7,6 +7,9 @@
  * same characters `text.slice(start, end)` gives.
  */
 
+import type { ReplyBlock } from "../context";
+import { blockOf, headingLevelOf, isCodeBlock } from "./host";
+
 declare const document: any;
 
 const SHOW_TEXT = 4;
@@ -57,4 +60,33 @@ function locate(index: TextIndex, position: number, isEnd: boolean): { node: any
     if (inside) return { node: entry.node, offset: position - entry.start };
   }
   return null;
+}
+
+/**
+ * Groups an already-indexed reply into block-level runs without altering
+ * `indexText`'s concatenation contract. Used once at capture time to build
+ * disambiguation context.
+ */
+export function extractBlocks(index: TextIndex): ReplyBlock[] {
+  const blocks: ReplyBlock[] = [];
+  let currentEl: any = undefined;
+  for (const entry of index.nodes) {
+    const el = blockOf(entry.node, index.root);
+    const value = index.text.slice(entry.start, entry.end);
+    const last = blocks[blocks.length - 1];
+    if (last && el === currentEl) {
+      last.text += value;
+      last.end = entry.end;
+    } else {
+      currentEl = el;
+      blocks.push({
+        headingLevel: headingLevelOf(el),
+        isCode: isCodeBlock(el),
+        text: value,
+        start: entry.start,
+        end: entry.end,
+      });
+    }
+  }
+  return blocks;
 }

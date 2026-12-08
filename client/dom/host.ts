@@ -30,9 +30,15 @@ export const PLUGIN_CHIP = '[data-testid="composer-plugin-resource-attachment-pi
 /** The virtualized list's position of a row. */
 export const ROW_INDEX_ATTRIBUTE = "data-index";
 /** Markdown serialization hints on rendered assistant messages. */
+const MARKDOWN_TAG_ATTRIBUTE = "data-paseo-markdown-tag";
 const CODE_BLOCK = '[data-paseo-markdown-tag="pre"]';
 const CODE_SPAN = '[data-paseo-markdown-tag="code"]';
 const CODE_LANGUAGE_ATTRIBUTE = "data-paseo-markdown-language";
+const BLOCK_TAGS = ["p", "pre", "li", "td", "th", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6"] as const;
+const BLOCK = [
+  ...BLOCK_TAGS.flatMap((tag) => [tag, `[${MARKDOWN_TAG_ATTRIBUTE}="${tag}"]`]),
+  '[role="math"][data-display="block"]',
+].join(",");
 
 const ELEMENT_NODE = 1;
 
@@ -127,6 +133,29 @@ export function codeOf(range: any): { language: string | null } | null {
   const block = common?.closest(CODE_BLOCK) ?? null;
   if (!block && !common?.closest(CODE_SPAN)) return null;
   return { language: block?.getAttribute(CODE_LANGUAGE_ATTRIBUTE) ?? null };
+}
+
+/** Innermost block element holding `node` inside `root`, or null when none matches. */
+export function blockOf(node: any, root: any): any | null {
+  const block = elementOf(node)?.closest(BLOCK) ?? null;
+  return block && block !== root && root.contains(block) ? block : null;
+}
+
+/** Markdown heading level (1..6) for a block element, or null for non-headings. */
+export function headingLevelOf(element: any): number | null {
+  const tag = markdownTagOf(element);
+  const match = /^h([1-6])$/.exec(tag);
+  return match ? Number(match[1]) : null;
+}
+
+/** True when a block element represents a fenced code block. */
+export function isCodeBlock(element: any): boolean {
+  return markdownTagOf(element) === "pre";
+}
+
+function markdownTagOf(element: any): string {
+  if (!element) return "";
+  return String(element.getAttribute?.(MARKDOWN_TAG_ATTRIBUTE) || element.tagName || "").toLowerCase();
 }
 
 /**

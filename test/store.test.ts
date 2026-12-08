@@ -192,3 +192,28 @@ test("cache overwrite persists edited comment across reload", () => {
   const reloaded = new AnnotationCache(storage, () => clock);
   assert.equal(reloaded.get("x")?.comment, "after");
 });
+
+test("cache stays backward-compatible with legacy entries missing context and preserves valid context", () => {
+  const storage = new MemoryStorage();
+  const legacy = { ...make("legacy"), createdAt: clock };
+  const withContext: Annotation = {
+    ...make("ctx"),
+    createdAt: clock,
+    context: { section: "Findings > Finding 1", before: "앞 문장", after: "뒤 문장", match: { index: 1, total: 3 } },
+  };
+  const brokenContext = {
+    ...make("broken"),
+    createdAt: clock,
+    context: { section: null, before: "", after: "", match: { index: 3, total: 2 } },
+  };
+  storage.setItem(CACHE_KEY, JSON.stringify({ legacy, ctx: withContext, broken: brokenContext }));
+  const cache = new AnnotationCache(storage, () => clock);
+  assert.equal(cache.get("legacy")?.context, null);
+  assert.deepEqual(cache.get("ctx")?.context, withContext.context);
+  assert.equal(cache.get("broken"), undefined);
+
+  const store = new AnnotationStore();
+  store.add(withContext);
+  const edited = store.update("ctx", { comment: "수정됨" });
+  assert.deepEqual(edited?.context, withContext.context);
+});
