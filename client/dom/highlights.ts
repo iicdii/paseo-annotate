@@ -1,6 +1,7 @@
 import { findAnchor } from "../anchor";
+import { coveredAt, paintsNothing, probePoint, type Box } from "../occlusion-plan";
 import type { Annotation, AnnotationStore } from "../store";
-import { CHAT_SCROLL, findReply, isVisible } from "./host";
+import { CHAT_SCROLL, findReply, isOverlayLayer, isVisible } from "./host";
 import { indexText, rangeAt } from "./text";
 
 /*
@@ -10,6 +11,10 @@ import { indexText, rangeAt } from "./text";
  * never edits that DOM. Text is painted with the CSS Custom Highlight API, and
  * badges live in a fixed overlay in a shadow root of their own. When a row is
  * re-rendered or recycled, the annotation's text is found again by content.
+ *
+ * The overlay sits above the chat (z-index 0..50) and below React Native Web
+ * modals (9999), so the lightbox and dialogs cover badges. Popovers in
+ * `#overlay-root` have z-index 1: a badge they cover is hidden by hit testing.
  *
  * Observers run only while there is something to draw.
  */
@@ -72,7 +77,7 @@ export function installHighlights(
     ["position", "fixed"],
     ["inset", "0"],
     ["pointer-events", "none"],
-    ["z-index", "2147482000"],
+    ["z-index", "60"],
     ["margin", "0"],
     ["padding", "0"],
   ] as const) {
@@ -138,6 +143,31 @@ export function installHighlights(
   const ownMutation = (record: any) => {
     for (const element of ignored) if (element.contains(record.target)) return true;
     return false;
+  };
+
+  const own = (element: any) => {
+    for (const layer of ignored) if (layer === element || layer.contains(element)) return true;
+    return false;
+  };
+
+  /** A full-window popover backdrop or wrapper: catches clicks, shows nothing. */
+  const passThrough = (element: any) => {
+    const replaced = element.namespaceURI !== XHTML || REPLACED.has(element.tagName);
+    const ownText = Array.from(element.childNodes as any[]).some((node) => node.nodeType === 3 && node.data.trim() !== "");
+    return paintsNothing(window.getComputedStyle(element), ownText, replaced);
+  };
+
+  /** Whether a popover, dialog, lightbox or drawer covers the badge at (x, y). */
+  const covered = (scroller: any, x: number, y: number, bounds: Box) => {
+    if (typeof document.elementsFromPoint !== "function") return false;
+    const point = probePoint(x, y, BADGE, bounds);
+    const stack = Array.from(document.elementsFromPoint(point.x, point.y) as any[]);
+    return coveredAt(stack, {
+      own,
+      inChat: (element) => scroller.contains(element),
+      behindChat: (element) => element.contains(scroller),
+      passThrough,
+    });
   };
 
   /** A cached range is good while its nodes are mounted and it reads the same text. */
@@ -208,6 +238,7 @@ export function installHighlights(
     // Two annotations ending at the same spot: set the later badge beside the first.
     while (taken.has(`${x}|${y}`)) x += rtl ? -(BADGE + 2) : BADGE + 2;
     if (y < bounds.top || y + BADGE > bounds.bottom || x < bounds.left - BADGE || x > bounds.right) return null;
+    if (covered(scroller, x, y, bounds)) return null;
     taken.add(`${x}|${y}`);
     return { x, y };
   };
@@ -284,11 +315,18 @@ export function installHighlights(
     if (event.target !== overlay && store.size > 0) overlay.setAttribute("data-dragging", "");
   };
 
-  /** Text and rows anywhere count; style changes only inside a chat (the list moves rows by style). */
+  /**
+   * Text and rows anywhere count. Attributes: style inside a chat (the list
+   * moves rows by style), and style or class on a layer over the chat (a
+   * popover or modal shown, hidden or moved); the rest of the app is ignored.
+   */
   const relevant = (record: any) => {
     if (ownMutation(record)) return false;
     if (record.type !== "attributes") return true;
-    return Boolean(elementFrom(record.target)?.closest(CHAT_SCROLL));
+    const element = elementFrom(record.target);
+    if (!element) return false;
+    if (element.closest(CHAT_SCROLL)) return record.attributeName === "style";
+    return isOverlayLayer(element);
   };
   const onMutations = (records: any[]) => {
     if (records.some(relevant)) schedule();
@@ -304,7 +342,7 @@ export function installHighlights(
         subtree: true,
         characterData: true,
         attributes: true,
-        attributeFilter: ["style"],
+        attributeFilter: ["style", "class"],
       });
       document.addEventListener("pointerdown", onDocPointerDown, true);
       window.addEventListener("pointerup", clearDragging, true);
@@ -393,6 +431,10 @@ export function installHighlights(
     },
   };
 }
+
+const XHTML = "http://www.w3.org/1999/xhtml";
+/** Elements that paint content of their own whatever their box style. */
+const REPLACED = new Set(["IMG", "PICTURE", "VIDEO", "CANVAS", "IFRAME", "EMBED", "OBJECT", "INPUT", "TEXTAREA", "SELECT"]);
 
 function elementFrom(node: any): any {
   return node?.nodeType === 1 ? node : node?.parentElement;

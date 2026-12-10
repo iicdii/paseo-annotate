@@ -41,6 +41,8 @@
 | [ADR-011](adr/ADR-011-github-release-oidc-publishing.md) | GitHub Release 트리거와 npm Trusted Publishing(OIDC) 기반 배포 | 승인됨 | 2026-12-03 |
 | [ADR-012](adr/ADR-012-comment-edit-via-tail-reattach.md) | 꼬리 칩 재추가(tail re-attach) 방식의 인용 코멘트 수정 | 승인됨 | 2026-12-04 |
 | [ADR-013](adr/ADR-013-content-based-context-in-agent-format.md) | 반복·짧은 인용 구분을 위한 내용 기반 문맥의 조건부 전달 | 승인됨 | 2026-12-08 |
+| [ADR-014](adr/ADR-014-sent-history-message-binding.md) | 보낸 메시지 인용 카드 호버 프리뷰를 위한 SentHistory와 messageId 고정 바인딩 | 승인됨 | 2026-12-10 |
+| [ADR-015](adr/ADR-015-attachment-tray-two-row-css-cap.md) | 다수 인용 시 첨부 트레이 2줄 CSS 상한 채택 | 승인됨 | 2026-12-10 |
 
 ## CIR 목록
 
@@ -50,3 +52,4 @@
 | [CIR-002](cir/CIR-002-chip-click-jump-and-reload-takeover.md) | 칩 클릭 원문 이동, 리로드 UI 교체, 첨부 선택기 첫 화면 최적화 | 2026-12-02 |
 | [CIR-003](cir/CIR-003-badge-hover-and-comment-edit.md) | 번호 배지 호버 효과와 인라인 코멘트 수정 | 2026-12-04 |
 | [CIR-004](cir/CIR-004-quote-disambiguation-context.md) | 반복·짧은 인용을 위한 에이전트 위치 문맥 자동 첨부 | 2026-12-08 |
+| [CIR-005](cir/CIR-005-chip-hover-preview-edit-delete-and-tray-cap.md) | 인용 칩·보낸 카드 호버 프리뷰, 수정 모드 삭제 및 되돌리기, 트레이 2줄 상한 | 2026-12-10 |

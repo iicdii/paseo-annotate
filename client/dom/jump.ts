@@ -4,7 +4,8 @@ import type { HighlightLayer } from "./highlights";
 import { agentIdFor, chatScrollFor, elementOf, findReply, isVisible, PLUGIN_CHIP, ROW_INDEX_ATTRIBUTE, rowIndexOf } from "./host";
 
 /*
- * Clicking a chip scrolls the chat to the quoted passage and flashes it.
+ * Clicking a chip, or a quote card of a sent message, scrolls the chat to the
+ * quoted passage and flashes it.
  *
  * The chip's own press tries to open its URL; a `paseo-annotate://` URL is
  * ignored by the app, so this listener only adds the scroll. The chat list is
@@ -20,6 +21,8 @@ export interface JumpOptions {
   /** The source title in the app language, as it appears in chip labels. */
   sourceTitle(): string;
   find(agentId: string, number: number): Annotation | undefined;
+  /** The annotation behind a sent message's quote card under `node`, with the card. */
+  findSent?(node: any): { annotation: Annotation; card: any } | null;
   highlights: HighlightLayer;
 }
 
@@ -45,7 +48,10 @@ export function installJump(options: JumpOptions): () => void {
   const onClick = (event: any) => {
     const target = elementOf(event.target);
     const chip = target?.closest(PLUGIN_CHIP);
-    if (!chip) return;
+    if (!chip) {
+      onSentClick(target);
+      return;
+    }
     // Only the chip body; a remove button nested inside it in a later release must not jump.
     const button = target.closest('button, [role="button"]');
     if (button && button !== chip) return;
@@ -56,6 +62,17 @@ export function installJump(options: JumpOptions): () => void {
     const scroller = chatScrollFor(chip);
     if (!annotation || !scroller) return;
     void run(annotation, scroller);
+  };
+
+  const onSentClick = (target: any) => {
+    if (!target || !options.findSent) return;
+    // A drag that selected text in the message is not a click on the card.
+    const selection = window.getSelection?.();
+    if (selection && !selection.isCollapsed && String(selection.toString()).trim()) return;
+    const sent = options.findSent(target);
+    const scroller = sent ? chatScrollFor(sent.card) : null;
+    if (!sent || !scroller) return;
+    void run(sent.annotation, scroller);
   };
 
   const run = async (annotation: Annotation, scroller: any) => {

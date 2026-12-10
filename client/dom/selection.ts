@@ -1,7 +1,7 @@
 import type { QuoteContext } from "../../shared/format";
 import { captureAnchor, type Anchor } from "../anchor";
 import { buildQuoteContext } from "../context";
-import { decideEdit, isCommentDirty, submitButtonTone } from "../edit-plan";
+import { decideEdit, isCommentDirty, normalizeComment, submitButtonTone } from "../edit-plan";
 import type { Annotation } from "../store";
 import {
   CHAT_SCROLL,
@@ -10,6 +10,7 @@ import {
   elementOf,
   hostMarkdown,
   isVisible,
+  paletteAnchorOf,
   paletteFor,
   replyOf,
   rowIndexOf,
@@ -52,6 +53,12 @@ export interface SelectionCallbacks {
   add(capture: Capture, comment: string): string | null;
   /** Updates an existing annotation's comment. Resolves to an error message, or null when it worked. */
   edit(id: string, comment: string): string | null;
+  /**
+   * Deletes an annotation and its chip from the edit card. `draft` is the
+   * comment being typed when it differs from the saved one, kept for Undo.
+   * Resolves to an error message, or null when it worked.
+   */
+  remove(id: string, draft: string | null, from: DeleteOrigin): string | null;
   copy(text: string): Promise<void>;
   setDraft(range: any | null): void;
   setActive(id: string | null): void;
@@ -59,6 +66,12 @@ export interface SelectionCallbacks {
   annotation(id: string): Annotation | undefined;
   isBadgeEvent(event: any): boolean;
   subscribeStore(listener: () => void): () => void;
+}
+
+/** Where the edit card was, so the Undo notice can take its place and colors. */
+export interface DeleteOrigin {
+  around: { left: number; top: number; width: number; height: number };
+  paletteFrom: any;
 }
 
 export type TextKey =
@@ -70,6 +83,7 @@ export type TextKey =
   | "card.placeholder"
   | "card.submit"
   | "card.save"
+  | "card.delete"
   | "errors.noComposer"
   | "errors.annotationGone"
   | "source.title";
@@ -77,6 +91,8 @@ export type TextKey =
 export interface SelectionLayer {
   element: any;
   openEdit(annotation: Annotation): void;
+  /** True while the comment card (add or edit) is open. */
+  isOpen(): boolean;
   dispose(): void;
 }
 
@@ -92,6 +108,7 @@ interface Editing {
   id: string;
   agentId: string;
   original: string;
+  anchorElement: any;
 }
 
 const GAP = 8;
@@ -102,6 +119,8 @@ const ICON = {
   copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   send: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+  trash:
+    '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/>',
 } as const;
 
 function svg(paths: string): string {
@@ -173,6 +192,9 @@ slot[name="input"] { display: block; flex: 1 1 auto; min-width: 0; }
 .primary:hover:not(:disabled) { background: var(--pa-fg); opacity: 0.88; }
 .primary[data-tone="muted"] { background: var(--pa-faint); color: var(--pa-primary-fg); }
 .primary[data-tone="muted"]:hover:not(:disabled) { background: var(--pa-muted); opacity: 1; }
+.delete { display: none; flex: 0 0 auto; width: 30px; height: 30px; padding: 0; justify-content: center; border-radius: 15px; color: var(--pa-muted); transition: color 120ms ease, background-color 120ms ease; }
+.panel[data-mode="edit"] .delete { display: inline-flex; }
+.delete:hover:not(:disabled) { color: var(--pa-danger); background: var(--pa-hover); }
 `;
 
 export function installSelection(callbacks: SelectionCallbacks): SelectionLayer {
@@ -182,7 +204,7 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
     ["position", "fixed"],
     ["top", "0"],
     ["left", "0"],
-    ["z-index", "2147483000"],
+    ["z-index", "5000"],
     ["display", "none"],
     ["margin", "0"],
     ["padding", "0"],
@@ -201,6 +223,7 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
     <div class="quote"></div>
     <div class="row">
       <slot name="input"></slot>
+      <button data-action="delete" class="delete">${svg(ICON.trash)}</button>
       <button data-action="submit" class="primary">${svg(ICON.send)}</button>
     </div>
     <span class="error" role="alert"></span>
@@ -256,6 +279,7 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
   let editing: Editing | null = null;
   let scheduled = 0;
   let flash = 0;
+  let removing = false;
 
   const updateSubmitTone = () => {
     const submitButton = button("submit");
@@ -274,6 +298,9 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
     const submitLabel = callbacks.t(mode === "edit" ? "card.save" : "card.submit");
     button("submit").setAttribute("title", submitLabel);
     button("submit").setAttribute("aria-label", submitLabel);
+    const deleteLabel = callbacks.t("card.delete");
+    button("delete").setAttribute("title", `${deleteLabel} (${deleteShortcut()})`);
+    button("delete").setAttribute("aria-label", deleteLabel);
     field.placeholder = callbacks.t("card.placeholder");
   };
 
@@ -307,7 +334,7 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
   };
 
   const applyPalette = (anchor: any) => {
-    for (const [name, value] of paletteFor(anchor)) host.style.setProperty(name, value);
+    for (const [name, value] of paletteFor(paletteAnchorOf(anchor))) host.style.setProperty(name, value);
   };
 
   const showBar = (next: Pending) => {
@@ -359,7 +386,7 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
     if (!range || !anchorElement) return;
     window.clearTimeout(flash);
     pending = null;
-    editing = { id: target.id, agentId: target.agentId, original: target.comment };
+    editing = { id: target.id, agentId: target.agentId, original: target.comment, anchorElement };
     mode = "edit";
     fillText();
     applyFieldStyle(true);
@@ -402,6 +429,26 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
     hide();
   };
 
+  const remove = () => {
+    if (mode !== "edit" || !editing) return;
+    const { id, original, anchorElement } = editing;
+    const draft = isCommentDirty(original, field.value) ? normalizeComment(field.value) : null;
+    const rect = panel.getBoundingClientRect();
+    const around = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+    let message: string | null;
+    removing = true;
+    try {
+      message = callbacks.remove(id, draft, { around, paletteFrom: paletteAnchorOf(anchorElement) });
+    } finally {
+      removing = false;
+    }
+    if (message) {
+      error.textContent = message;
+      return;
+    }
+    hide();
+  };
+
   const copy = () => {
     if (!pending) return;
     const target = button("copy");
@@ -420,7 +467,7 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
       });
   };
 
-  const actions: Record<string, () => void> = { add: openCard, copy, submit };
+  const actions: Record<string, () => void> = { add: openCard, copy, submit, delete: remove };
 
   // A press inside the panel must not move the caret, or the page selection is
   // gone by the time the click lands. The slotted field needs focus, so it is exempt.
@@ -442,6 +489,12 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
       event.preventDefault();
       event.stopPropagation();
       hide();
+      return;
+    }
+    if (mode === "edit" && event.key === "Backspace" && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      remove();
       return;
     }
     if (event.key !== "Enter" || event.shiftKey || event.altKey) return;
@@ -513,7 +566,7 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
   };
 
   const onStoreChange = () => {
-    if (mode !== "edit" || !editing) return;
+    if (removing || mode !== "edit" || !editing) return;
     if (callbacks.annotation(editing.id)) return;
     if (isCommentDirty(editing.original, field.value)) {
       error.textContent = callbacks.t("errors.annotationGone");
@@ -533,6 +586,7 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
   return {
     element: host,
     openEdit,
+    isOpen: () => mode === "card" || mode === "edit",
     dispose() {
       disposed = true;
       unsubscribeStore();
@@ -604,6 +658,12 @@ function readSelection(ignore: any, callbacks: SelectionCallbacks): Pending | nu
     last,
     anchorElement: start,
   };
+}
+
+/** The delete shortcut as the platform writes it. */
+function deleteShortcut(): string {
+  const platform = String(window.navigator?.userAgentData?.platform ?? window.navigator?.platform ?? "");
+  return /mac|iphone|ipad/i.test(platform) ? "⌘⌫" : "Ctrl+Backspace";
 }
 
 function clamp(value: number, min: number, max: number): number {

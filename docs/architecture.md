@@ -14,7 +14,8 @@
 | 항목 | 내용 |
 | --- | --- |
 | 칩 추가와 삭제 | `client.composers({ agentId })`의 `addAttachment`와 `removeAttachment`를 사용한다. 등록한 첨부 소스만 허용하며 update API는 없다. `addAttachment`는 같은 `item.id`가 이미 있으면 무시하고, `composer.attachments`는 호출 시점의 이 플러그인 전용 스냅샷이다. |
-| 칩 렌더링 | Paseo 앱의 `PluginResourceAttachmentPill`이 소스 아이콘, `item.title`, 부제(`${source.title} ${item.identifier}`), 삭제(X) 버튼을 렌더링한다. |
+| 칩 렌더링 | Paseo 앱의 `PluginResourceAttachmentPill`이 소스 아이콘, `item.title`, 부제(`${source.title} ${item.identifier}`), 삭제(X) 버튼을 `[data-testid="composer-attachment-tray"]` 안에 줄바꿈 배치로 렌더링한다. |
+| 보낸 메시지 카드 | 전송 시 호스트가 플러그인 첨부를 낙관적 `user_message`에 `externalResource`로 붙여 `[data-testid="user-message"]` 안에 2줄 카드(제목, 부제)로 렌더링한다. 데몬 타임라인 스키마에는 첨부 필드가 없어 새로고침 후에는 카드가 남지 않는다. |
 | 칩 클릭 | 앱이 `openExternalUrl(item.url)`을 호출하며, 칩 본문(`[data-testid="composer-plugin-resource-attachment-pill"]`)의 `click` 이벤트는 `document` capture 단계까지 전파된다. `paseo-annotate://` 커스텀 스킴은 Paseo 0.18.2 실환경에서 오류 없이 무시된다. |
 | 프롬프트 전송 | 데몬의 `buildAgentPrompt`가 메인 텍스트 블록 뒤에 첨부 블록을 순서대로 붙이고, 각 프로바이더가 `attachment.text`를 전달한다. |
 | 첨부 메뉴 | 첨부 소스를 등록하면 입력창 첨부 메뉴에 검색 선택기가 자동으로 노출된다. 검색 RPC는 `{ query }`만 받으며, 서버 핸들러 문맥은 `{ paseo }`만 제공한다. |
@@ -41,16 +42,22 @@ client/
   source.ts              defineAttachmentSource 정의 (번역 PluginMessage 사용)
   anchor.ts              문맥 기반 재앵커링 순수 함수 (captureAnchor, findAnchor)
   context.ts             반복·짧은 인용의 섹션 경로·주변 문맥·출현 순번 계산 순수 함수
-  edit-plan.ts           코멘트 수정 판정, 제출 버튼 톤, 꼬리 칩 재추가 계획 순수 함수
+  edit-plan.ts           코멘트 수정 판정, 제출 버튼 톤, 꼬리 칩 재추가·복원 계획 순수 함수
   jump-plan.ts           가상화 목록 스크롤 방향, 비율 추정, 칩 번호 파싱 순수 함수
-  store.ts               AnnotationStore(단조 증가 번호, update, reconcile), AnnotationCache(localStorage)
-  runtime.ts             호스트별 인스턴스 등록, globalThis 공유 코디네이터, 칩 추가·수정·동기화, 포커스 보고
+  occlusion-plan.ts      모달·팝오버 가림 판정, 투명 backdrop 제외 순수 함수
+  preview-plan.ts        호버 프리뷰 데이터 조립(산문 평문 통일), 선택기 텍스트 복원, 다국어 부제 파싱 순수 함수
+  tray-plan.ts           트레이 2줄 상한 조건·높이·CSS 생성 순수 함수
+  store.ts               AnnotationStore(단조 증가 번호, update, reconcile), AnnotationCache, SentHistory(localStorage)
+  runtime.ts             호스트별 인스턴스 등록, globalThis 공유 코디네이터, 칩 추가·수정·삭제·복원·동기화, 보낸 메시지 바인딩, 포커스 보고
   dom/
-    host.ts              Paseo 앱 DOM 셀렉터 계약(블록·헤딩 판별 포함), 호스트 마크다운 복사, 테마 팔레트 추출
+    host.ts              Paseo 앱 DOM 셀렉터 계약(트레이·보낸 카드·오버레이 레이어·블록·헤딩 판별 포함), 호스트 마크다운 복사, 테마 팔레트 추출
     text.ts              TreeWalker 텍스트 인덱싱, 오프셋 계산, Range 복원, 캡처 시점 블록 그룹핑
-    selection.ts         선택 감지, 선택 막대, 코멘트 추가·수정 카드 (shadow root + slotted textarea)
-    highlights.ts        CSS Custom Highlight, 인터랙티브 번호 배지 오버레이, 재앵커링 루프, 원문 강조
-    jump.ts              칩 클릭 감지, 가상화 목록 탐색 스크롤, 사용자 입력 취소
+    selection.ts         선택 감지, 선택 막대, 코멘트 추가·수정 카드(삭제 버튼·단축키 포함, shadow root + slotted textarea)
+    highlights.ts        CSS Custom Highlight, 인터랙티브 번호 배지 오버레이, 모달·팝오버 가림 감지, 재앵커링 루프, 원문 강조
+    jump.ts              칩·보낸 카드 클릭 감지, 가상화 목록 탐색 스크롤, 사용자 입력 취소
+    preview.ts           칩·보낸 카드 호버 프리뷰 카드 (shadow root, 툴팁 그룹 타이밍, 스크롤·복사 유지)
+    toast.ts             삭제 후 5초 되돌리기 플로팅 토스트 (shadow root, 하단 2px 진행 바, 호버 시 일시 정지)
+    tray.ts              인용 5개 이상 시 트레이 2줄 상한 `<style>` 주입·해제 및 새 칩 스크롤
 server/
   search.ts              최근 에이전트 타임라인 문단 검색과 포커스 힌트 관리
 test/
@@ -89,12 +96,15 @@ interface Annotation {
   comment: string;      // 선택 사항 (빈 문자열 허용)
   anchor: Anchor;
   rangeText: string;    // 캡처 시점 range.toString() (기존 Range 유효성 확인용)
+  preview?: string;     // 캡처 시점 selection.toString().trim() (작성 카드와 호버 프리뷰가 공유하는 평문, 예전 캐시엔 없음)
+  title?: string;       // 칩 생성 시점의 잘린 제목 (보낸 카드 매칭용, 예전 캐시엔 없음)
   createdAt: number;
 }
 ```
 
 - 컴포저의 `attachments` 목록이 칩 존재 여부의 진실의 원천이다. `AnnotationStore`는 그 위에 번호와 본문 앵커 정보를 유지한다.
 - `AnnotationCache`는 `localStorage`의 단일 키 `paseo-annotate:v1`에 최대 200개 항목을 7일 TTL로 저장한다. 최초 1회 읽은 뒤 메모리에서 유지하고 변경 시에만 기록하며, `localStorage` 접근 오류는 무시한다. `rowIndex`나 `context`가 없는 예전 캐시 항목은 `null`로 읽는다.
+- `SentHistory`는 `localStorage`의 `paseo-annotate:sent:v1`에 컴포저를 떠난 인용(`entries`)과 전송 메시지 바인딩(`bindings`)을 최대 200개·7일 TTL로 보관한다. 새 `[data-testid="user-message"]` 행과 연결되지 않은 항목(예: `X` 버튼 삭제)은 60초(`UNBOUND_TTL_MS`) 뒤 정리한다.
 
 ### Attachment Item과 전송 텍스트
 
@@ -141,34 +151,47 @@ Comment:
 
 ### 동기화와 리로드 복원
 
-- 플러그인을 다시 불러오거나 업그레이드할 때 새 번들이 이전 번들보다 먼저 올라온다. 인스턴스가 시작할 때마다 이전 공유 UI를 정리하고 새 번들의 코드로 `AnnotationStore`, `AnnotationCache`, 선택 막대, 하이라이트, 칩 클릭 이동 레이어를 다시 만들며 기존 인용 항목을 새 store로 옮긴다.
+- 플러그인을 다시 불러오거나 업그레이드할 때 새 번들이 이전 번들보다 먼저 올라온다. 인스턴스가 시작할 때마다 이전 공유 UI를 정리하고 새 번들의 코드로 `AnnotationStore`, `AnnotationCache`, `SentHistory`, 선택 막대, 하이라이트, 칩 클릭 이동, 호버 프리뷰, 되돌리기 토스트, 트레이 상한 레이어를 다시 만들며 기존 인용 항목을 새 store로 옮긴다.
 - 각 호스트 인스턴스는 `store`의 에이전트, `cache`의 에이전트, 현재 화면에 보이는 활성 탭 에이전트를 합친 집합에 대해 `client.composers({ agentId })`를 조회한다.
 - 실행 시점은 초기화 직후, `pointerup`과 `Enter` 직후(0ms, 150ms), 그리고 1초 간격 타이머다.
-- 컴포저에서 사라진 칩은 `store`, `cache`, 하이라이트에서 제거한다. `store`에 없지만 `cache`에 존재하는 칩은 리로드 뒤 복원으로 간주해 `store`에 다시 넣고 카운터를 최댓값으로 맞춘다.
+- 컴포저에서 사라진 칩은 `store`, `cache`, 하이라이트에서 제거하고 `SentHistory.record`에 잠시 기록한다. 이어서 `bindSentMessages`가 새로 나타난 최신 사용자 메시지 행의 인용 카드와 5초(`BIND_WINDOW_MS`) 이내 기록을 `(agentId, number, title)`로 맞춰 `(agentId, messageId)`에 일회성 고정 바인딩한다. `store`에 없지만 `cache`에 존재하는 칩은 리로드 뒤 복원으로 간주해 `store`에 다시 넣고 카운터를 최댓값으로 맞춘다.
 - 선택기에서 붙인 칩은 `cache`에 없으므로 `store`에 넣지 않는다.
 
-### 칩 클릭 이동
+### 칩·보낸 카드 클릭 이동
 
-- `document` capture 단계의 `click` 리스너가 칩 본문(`[data-testid="composer-plugin-resource-attachment-pill"]`) 클릭을 감지한다. X 버튼은 형제 요소이며 칩 내부에 버튼이 중첩되더라도 무시한다.
-- 칩의 `aria-label`에서 번역된 소스 제목 뒤의 번호를 파싱하고, 같은 pane의 활성 탭으로 `agentId`를 구해 `store`에서 해당 인용을 찾는다.
+- `document` capture 단계의 `click` 리스너가 컴포저 칩 본문(`[data-testid="composer-plugin-resource-attachment-pill"]`) 또는 바인딩된 보낸 메시지 인용 카드 클릭을 감지한다. 컴포저 칩의 X 버튼(또는 내부 중첩 버튼)은 무시하고, 보낸 카드에서는 텍스트 드래그 선택이 아닐 때만 이동한다.
+- 컴포저 칩은 `aria-label`의 번역된 소스 제목 뒤 번호로 `store`를 조회하고, 보낸 카드는 `SentHistory.lookup(agentId, messageId)`로 해당 턴의 `Annotation`을 찾는다.
 - 대상 답변이 마운트되어 있으면 인용 구절이 화면 가운데에 오도록 부드럽게 스크롤하고, 이동이 끝난 뒤 1.2초 동안 `paseo-annotate-0-flash` 하이라이트로 진하게 강조한다. 강조 도중 칩이 삭제되면 강조도 함께 제거한다.
 - 대상 답변이 가상화로 빠져 있으면 저장한 `rowIndex`를 전체 행 수 대비 비율로 환산해 추정 위치로 먼저 이동한 뒤, 행이 다시 그려질 때까지 기다리며 화면 높이의 85%씩 최대 80회 탐색한다. 방향이 바뀌면 단계 크기를 절반씩(최소 30%) 줄이고, 한쪽 끝에 닿으면 반대 방향으로 1회 전환한다.
 - 대화가 맨 아래에 고정되어 있으면 `scrollTop` 변경이 앱에 의해 되돌려지므로, 이동 전마다 위쪽 합성 `WheelEvent`(`deltaY: -120`)를 보내 고정을 푼다. 사용자 입력 취소 리스너(`wheel`, `pointerdown`, `touchstart`, `keydown`)는 `event.isTrusted`가 참인 이벤트만 받아 탐색을 중단한다. 탭 전환으로 스크롤 컨테이너가 숨겨져도 탐색을 중단한다.
 
-### 코멘트 수정
+### 칩·보낸 카드 호버 프리뷰
 
-- 답변 본문의 번호 배지에 마우스를 올리면 호버 효과가 표시되고, 클릭하면 `selection.ts`의 편집 모드(`data-mode="edit"`)가 인용 구절 위쪽(공간 부족 시 아래쪽)에 컴팩트한 pill 입력창으로 열린다.
+- `preview.ts`가 `document.body`에 별도 shadow root 카드를 두고 컴포저 칩(`store` 또는 선택기 `¶` 칩의 `item.text`)과 바인딩된 보낸 카드(`SentHistory`)의 호버·키보드 포커스(`:focus-visible`)를 감지한다.
+- 380ms 지연 뒤 칩 위쪽(상단 공간 부족 시 아래쪽)에 부제(`인용 N`), 원문 전체(최대 240px 내부 스크롤), 코멘트(있을 때)를 표시한다. 산문 인용은 작성 카드와 완전히 일치하도록 `preview`(`selection.toString().trim()`, 블록 줄바꿈 보존)를 우선 사용하고, `preview`가 없는 예전 캐시 항목은 `plainText(quote)`로 폴백하며, 코드 인용은 고정폭 원문을 유지한다(에이전트 전송 텍스트는 마크다운과 `Section:` 문맥 유지). 열려 있거나 닫힌 직후(300ms 이내) 다른 칩으로 옮기면 지연 없이 교체하고, 포인터가 떠나면 190ms 유예 뒤 닫는다.
+- 카드 내부로 마우스를 옮겨 스크롤하거나 텍스트를 드래그해 `⌘/Ctrl+C`로 복사하는 동안에는 열려 있으며, `X` 버튼 호버·바깥 클릭·일반 키 입력·외부 스크롤·코멘트 카드 열림 시 즉시 닫힌다. 색상은 `paletteAnchorOf`로 본문 prose 또는 라벨 텍스트 요소에서 추출한다.
+
+### 코멘트 수정과 삭제·되돌리기
+
+- 답변 본문의 번호 배지에 마우스를 올리면 호버 효과가 표시되고, 클릭하면 `selection.ts`의 편집 모드(`data-mode="edit"`)가 인용 구절 위쪽(공간 부족 시 아래쪽)에 컴팩트한 pill 입력창(`[입력] [삭제] [저장]`)으로 열린다.
 - 편집 중에는 해당 배지와 하이라이트(`paseo-annotate-0-active`)가 강조되며, 텍스트가 비어 있으면 제출 버튼이 muted 톤으로 표시되지만 비활성화되지 않아 빈 문자열 제출(코멘트 삭제)이 가능하다.
 - 저장 시 `planRewrite`(`client/edit-plan.ts`)로 대상 칩과 그 뒤의 이 플러그인 칩들을 제거한 뒤 같은 `id`로 재추가해 순서를 유지하고, `AnnotationStore.update`와 `AnnotationCache.put`을 함께 갱신한다.
+- 우측 인라인 휴지통 버튼을 클릭하거나 `⌘/Ctrl+Backspace`를 누르면 `composer.removeAttachment`, `store.remove`, `cache.delete`로 즉시 삭제하고(ADR-002에 따라 남은 칩 번호 유지), 삭제 직전 칩 순서 스냅샷과 작성 중이던(dirty) 코멘트를 담아 5초간 되돌리기 토스트(`toast.ts`)를 띄운다. 토스트 하단에는 `transform: scaleX` 기반 2px 진행 바가 5초에 맞춰 줄어들며, 호버하면 타이머와 함께 일시 정지하고 떠나면 남은 위치에서 2초 동안 0까지 이어서 줄어든다(`prefers-reduced-motion` 환경에서는 숨김). 되돌리기를 누르면 `planRestore`(`client/edit-plan.ts`)가 순서 변경 여부를 판정해 꼬리 칩 재추가로 원래 자리에(순서가 바뀌었으면 끝에) 칩과 작성 중이던 코멘트, 하이라이트·배지를 복원한다.
 - clean 상태에서는 같은 배지 재클릭·바깥 클릭·`Esc`·칩 삭제 시 창이 닫히며, dirty 상태에서는 바깥/배지 클릭으로 내용이 사라지지 않고 `Esc`로만 취소한다.
+
+### 첨부 트레이 높이 상한
+
+- `tray.ts`가 동기화와 칩 추가·삭제·복원 시 화면의 `[data-testid="composer-attachment-tray"]`를 점검해, 이 플러그인의 인용 칩이 5개(`TRAY_CAP_THRESHOLD`) 이상인 트레이가 하나라도 있으면 `<style data-paseo-annotate-tray>`를 `document.head`에 주입한다.
+- 규칙은 `:has(> :nth-child(5))`로 칩이 적은 다른 pane 트레이를 제외하고, 측정한 첫 칩 높이와 `rowGap`으로 2줄 `max-height`와 `overflow-y: auto`를 적용하며, 좌상단 `X` 버튼이 잘리지 않도록 8px 패딩과 음수 마진으로 보정한다. 칩이 늘어나면 맨 아래로 스크롤하고, 4개 이하가 되거나 플러그인이 해제되면 `<style>`을 즉시 제거한다.
 
 ### 하이라이트와 번호 배지
 
 - `CSS.highlights.set("paseo-annotate-0", new Highlight(...))`로 텍스트를 강조하고, 스타일 규칙은 `document.head`의 `<style>` 태그 하나로 주입한다.
 - 번호 배지는 `document.body` 아래의 `position: fixed` shadow root 오버레이에 `<button type="button" tabindex="-1">`로 그린다. 오버레이는 `pointer-events: none`을 유지하고 배지만 `pointer-events: auto`를 가지며, 본문 텍스트 드래그 중에는 `data-dragging` 속성으로 배지 포인터 이벤트를 일시 해제한다. 위치는 Range 마지막 비어 있지 않은 rect의 끝(LTR은 오른쪽, RTL은 왼쪽)이며, 같은 끝에 겹치는 배지는 옆으로 밀어 배치한다.
-- 배지가 해당 채팅 스크롤 컨테이너(`[data-testid="agent-chat-scroll"]`)의 경계 밖으로 나가거나 비활성 탭(`display: none`)에 있으면 숨긴다.
+- 모든 플러그인 오버레이의 `z-index`는 Paseo 일반 채팅(`0..50`) 위, React Native Web `<Modal>`(`9999` — 첨부 이미지 라이트박스, 명령 팔레트, 설정 모달 등) 아래로 맞춘다(배지 `60`, 선택 막대 `5000`, 토스트 `5050`, 프리뷰 `5100`).
+- 배지가 해당 채팅 스크롤 컨테이너(`[data-testid="agent-chat-scroll"]`)의 경계 밖으로 나가거나 비활성 탭(`display: none`)에 있거나, `#overlay-root`(`z-index: 1`)의 팝오버·다이얼로그 등에 가려지면 숨긴다. 가림 판정(`client/occlusion-plan.ts`)은 `document.elementsFromPoint` 스택을 위에서 아래로 훑으며 플러그인 자체 레이어를 건너뛰고, 채팅 스크롤 내부(`inChat`)나 그 조상(`behindChat`)에 먼저 닿으면 가려지지 않은 것으로 즉시 종료하며, 그보다 위에 있는 외부 오버레이 요소만 투명 backdrop 여부(`passThrough`)를 확인해 실제 그려진 오버레이가 있을 때만 배지를 숨긴다.
 - 기존 Range가 DOM에 연결되어 있고 `range.toString() === annotation.rangeText`이면 재탐색을 생략한다. 무효해졌으면 `findReply(messageId, agentId)`로 행을 찾고 `findAnchor`의 4단계 폴백(`prefix+anchor+suffix`, `prefix+anchor`, `anchor+suffix`, `anchor`)으로 Range를 복원한다.
-- `MutationObserver`, `scroll`, `resize`, 1초 갱신 타이머는 표시할 인용이나 작성 중인 draft가 있을 때만 동작하고, 모두 사라지면 즉시 해제한다. `style` 속성 변경은 채팅 스크롤 컨테이너 내부일 때만 갱신을 예약한다.
+- `MutationObserver`, `scroll`, `resize`, 1초 갱신 타이머는 표시할 인용이나 작성 중인 draft가 있을 때만 동작하고, 모두 사라지면 즉시 해제한다. 속성 변경은 채팅 스크롤 내부의 `style`과 오버레이 레이어(`isOverlayLayer`: `#overlay-root`, `[aria-modal="true"]`, `#root` 밖 포털)의 `style`/`class`만 갱신을 예약한다.
 
 ### 첨부 메뉴 검색 선택기
 

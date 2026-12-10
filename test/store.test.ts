@@ -217,3 +217,26 @@ test("cache stays backward-compatible with legacy entries missing context and pr
   const edited = store.update("ctx", { comment: "수정됨" });
   assert.deepEqual(edited?.context, withContext.context);
 });
+
+test("cache keeps the comment card preview and restores older entries without it", () => {
+  const storage = new MemoryStorage();
+  const withPreview: Annotation = {
+    ...make("multi"),
+    createdAt: clock,
+    rangeText: "제목첫 항목둘째 항목",
+    preview: "제목\n\n첫 항목\n둘째 항목",
+  };
+  const legacy = { ...make("legacy"), createdAt: clock };
+  assert.equal("preview" in legacy, false);
+  const brokenPreview = { ...make("broken"), createdAt: clock, preview: 42 };
+  storage.setItem(CACHE_KEY, JSON.stringify({ legacy, broken: brokenPreview }));
+  const cache = new AnnotationCache(storage, () => clock);
+  cache.put(withPreview);
+
+  const reloaded = new AnnotationCache(storage, () => clock);
+  assert.equal(reloaded.get("multi")?.preview, "제목\n\n첫 항목\n둘째 항목");
+  assert.equal(reloaded.get("multi")?.rangeText, "제목첫 항목둘째 항목");
+  assert.equal(reloaded.get("legacy")?.quote, "legacy");
+  assert.equal(reloaded.get("legacy")?.preview, undefined);
+  assert.equal(reloaded.get("broken"), undefined);
+});

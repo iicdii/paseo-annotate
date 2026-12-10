@@ -43,3 +43,25 @@ test("the SDK accepts the resources", async () => {
   const messages = defineTranslations({ resources });
   assert.ok(messages.message("source.title"));
 });
+
+test("the delete notice names the annotation number in every language", () => {
+  for (const [locale, tree] of Object.entries(resources)) {
+    assert.match(leaves(tree as Tree).get("toast.deleted")!, /\{\{number\}\}/, locale);
+  }
+});
+
+test("the SDK fills in the deleted annotation number in every language", async () => {
+  const { defineTranslations } = await import("@getpaseo/plugin/client");
+  const { PluginTranslationRuntime } = await import("@getpaseo/plugin/client/host");
+  const messages = defineTranslations({ resources });
+  for (const locale of Object.keys(resources)) {
+    const runtime = new PluginTranslationRuntime({ getLocale: () => locale, subscribe: () => () => {} });
+    const text = runtime.t(messages, "toast.deleted", { number: 7 });
+    assert.match(text, /7/, locale);
+    assert.doesNotMatch(text, /\{\{/, locale);
+    runtime.dispose();
+  }
+  const korean = new PluginTranslationRuntime({ getLocale: () => "ko", subscribe: () => () => {} });
+  assert.equal(korean.t(messages, "toast.deleted", { number: 3 }), "인용 3번을 지웠습니다");
+  korean.dispose();
+});

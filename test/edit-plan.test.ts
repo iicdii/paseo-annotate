@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decideEdit, isCommentDirty, normalizeComment, planRewrite, submitButtonTone } from "../client/edit-plan.ts";
+import { decideEdit, isCommentDirty, normalizeComment, planRestore, planRewrite, submitButtonTone } from "../client/edit-plan.ts";
 
 test("normalizeComment trims whitespace and normalizes line endings", () => {
   assert.equal(normalizeComment("  hello \r\n world  \n"), "hello\n world");
@@ -70,4 +70,54 @@ test("planRewrite preserves order for first, middle, last, and picker-mixed chip
 test("planRewrite returns null when target chip is missing", () => {
   const items = [{ id: "a", text: "one" }];
   assert.equal(planRewrite(items, "missing", "new"), null);
+});
+
+const chip = (id: string, text = `text ${id}`) => ({ id, identifier: id, title: id, text });
+
+test("planRestore puts a deleted chip back in its old place", () => {
+  const before = ["a", "p", "b", "c"];
+  const restoredMiddle = planRestore([chip("a"), chip("p"), chip("c")], before, chip("b", "[Annotation 2]"));
+  assert.equal(restoredMiddle?.inPlace, true);
+  assert.deepEqual(restoredMiddle?.removeIds, ["c"]);
+  assert.deepEqual(restoredMiddle?.addItems.map((item) => item.id), ["b", "c"]);
+  assert.equal(restoredMiddle?.addItems[0]?.text, "[Annotation 2]");
+
+  const restoredFirst = planRestore([chip("p"), chip("b"), chip("c")], before, chip("a"));
+  assert.deepEqual(restoredFirst?.removeIds, ["p", "b", "c"]);
+  assert.deepEqual(restoredFirst?.addItems.map((item) => item.id), ["a", "p", "b", "c"]);
+
+  const restoredLast = planRestore([chip("a"), chip("p"), chip("b")], before, chip("c"));
+  assert.deepEqual(restoredLast?.removeIds, []);
+  assert.deepEqual(restoredLast?.addItems.map((item) => item.id), ["c"]);
+  assert.equal(restoredLast?.inPlace, true);
+});
+
+test("planRestore keeps chips added after the delete behind the restored one", () => {
+  const plan = planRestore([chip("a"), chip("c"), chip("new")], ["a", "b", "c"], chip("b"));
+  assert.equal(plan?.inPlace, true);
+  assert.deepEqual(plan?.removeIds, ["c", "new"]);
+  assert.deepEqual(plan?.addItems.map((item) => item.id), ["b", "c", "new"]);
+});
+
+test("planRestore appends when the kept chips changed in between", () => {
+  const removedOther = planRestore([chip("a")], ["a", "b", "c"], chip("b"));
+  assert.equal(removedOther?.inPlace, false);
+  assert.deepEqual(removedOther?.removeIds, []);
+  assert.deepEqual(removedOther?.addItems.map((item) => item.id), ["b"]);
+
+  const reordered = planRestore([chip("c"), chip("a")], ["a", "b", "c"], chip("b"));
+  assert.equal(reordered?.inPlace, false);
+
+  const unknown = planRestore([chip("a")], ["a"], chip("z"));
+  assert.equal(unknown?.inPlace, false, "no snapshot of the chip: append");
+});
+
+test("planRestore carries the text it is given, so an unsaved comment comes back", () => {
+  const dirty = "[Annotation 2]\n> quote\nComment: typed before delete";
+  const plan = planRestore([chip("a")], ["a", "b"], chip("b", dirty));
+  assert.equal(plan?.addItems[0]?.text, dirty);
+});
+
+test("planRestore does nothing when the chip is already back", () => {
+  assert.equal(planRestore([chip("a"), chip("b")], ["a", "b"], chip("b")), null);
 });

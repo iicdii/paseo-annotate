@@ -1,15 +1,41 @@
+import type { PluginAttachmentItem } from "@getpaseo/plugin";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { copyText } from "@getpaseo/plugin/client/ui";
 import { reportFocusRpc } from "../shared/contracts";
 import { chipTitle, formatForAgent } from "../shared/format";
 import { installHighlights, type HighlightLayer } from "./dom/highlights";
-import { focusedAgentId, isWeb, visibleAgentIds } from "./dom/host";
+import {
+  agentIdFor,
+  attachmentLabelOf,
+  CHAT_SCROLL,
+  focusedAgentId,
+  isPluginChipRemove,
+  isWeb,
+  pluginChipOf,
+  sentAttachmentCards,
+  sentCardOf,
+  sentMessageRows,
+  visibleAgentIds,
+} from "./dom/host";
 import { installJump } from "./dom/jump";
+import { installPreview, type PreviewLayer, type PreviewTarget } from "./dom/preview";
 import { installSelection, type Capture, type SelectionLayer, type TextKey } from "./dom/selection";
-import { planRewrite } from "./edit-plan";
+import { installToast, type ToastLayer } from "./dom/toast";
+import { installTray, type TrayLayer } from "./dom/tray";
+import { planRestore, planRewrite } from "./edit-plan";
 import { messages } from "./i18n";
+import { resources } from "./i18n-resources";
+import { identifierNumber, parseSubtitle, previewFromAgentText, previewFromAnnotation } from "./preview-plan";
 import { SOURCE_ID } from "./source";
-import { AnnotationCache, AnnotationStore, type Annotation, type KeyValueStorage } from "./store";
+import {
+  AnnotationCache,
+  AnnotationStore,
+  BIND_WINDOW_MS,
+  SentHistory,
+  type Annotation,
+  type KeyValueStorage,
+  type SentCard,
+} from "./store";
 
 /*
  * Ties the DOM layers to the composer.
@@ -26,23 +52,51 @@ declare const localStorage: KeyValueStorage | undefined;
 
 const SYNC_EVERY_MS = 1000;
 const GLOBAL_KEY = "__paseoAnnotateShared_v1";
+/** Rows seen this long ago are forgotten; they are long past binding. */
+const SEEN_TTL_MS = 10 * 60_000;
+/** The source title in every app language: a card sent before a language switch still matches. */
+const SOURCE_TITLES = [...new Set(Object.values(resources).map((resource) => resource.source.title))];
+
+type AttachmentItem = PluginAttachmentItem;
+
+/** A chip deleted from the edit card, kept for Undo. */
+interface DeletedChip {
+  annotation: Annotation;
+  item: AttachmentItem;
+  /** This plugin's chip order right before the delete. */
+  before: string[];
+}
 
 interface Instance {
   token: string;
   owns(agentId: string): boolean;
   add(capture: Capture, comment: string): string | null;
   edit(id: string, comment: string): string | null;
-  t(key: TextKey): string;
+  /** Removes the chip and the annotation. Resolves to what Undo needs, or an error message. */
+  remove(id: string): DeletedChip | string;
+  /** Puts a deleted chip back, with `comment` when given. Resolves to an error message, or null. */
+  restore(deleted: DeletedChip, comment: string | null): string | null;
+  /** The text of the one picker chip with this title, or null when none or several have it. */
+  pickerText(agentId: string, title: string): string | null;
+  t(key: TextKey | "toast.undo"): string;
+  deletedText(number: number): string;
 }
 
 interface Shared {
   store: AnnotationStore;
   cache: AnnotationCache;
+  /** Missing on an object made by an older bundle; `startUi` fills it in. */
+  sent?: SentHistory;
+  /** When each sent message row was first seen, by agent and row id. */
+  seen?: Map<string, number>;
   instances: Map<string, Instance>;
   nextToken: number;
   highlights: HighlightLayer | null;
   selection: SelectionLayer | null;
   jump: (() => void) | null;
+  preview?: PreviewLayer | null;
+  toast?: ToastLayer | null;
+  tray?: TrayLayer | null;
 }
 
 function storage(): KeyValueStorage | null {
@@ -80,6 +134,90 @@ function anyInstance(state: Shared): Instance | null {
   return state.instances.values().next().value ?? null;
 }
 
+const acceptsSubtitle = (subtitle: string) => parseSubtitle(subtitle, SOURCE_TITLES) !== null;
+
+const titleOf = (annotation: Annotation) => annotation.title ?? chipTitle(annotation.rangeText);
+
+/** The annotation number on a chip or card subtitle, or null for a picker chip or another source. */
+function subtitleNumber(subtitle: string): number | null {
+  const parsed = parseSubtitle(subtitle, SOURCE_TITLES);
+  return parsed ? identifierNumber(parsed.identifier) : null;
+}
+
+/** The sent card under `node` and the annotation pinned to it, if any. */
+function sentAnnotationAt(state: Shared, node: any): { annotation: Annotation; card: any; label: string } | null {
+  const found = sentCardOf(node, acceptsSubtitle);
+  if (!found || !state.sent) return null;
+  const agentId = agentIdFor(found.row);
+  const number = subtitleNumber(found.card.subtitle);
+  if (!agentId || number === null) return null;
+  const annotation = state.sent.lookup(agentId, found.messageId).find((item) => item.number === number);
+  return annotation ? { annotation, card: found.card.card, label: found.card.subtitle } : null;
+}
+
+/** What the hover preview shows for the chip or sent card under `node`. */
+function previewAt(state: Shared, node: any): PreviewTarget | null {
+  const chip = pluginChipOf(node);
+  if (!chip) {
+    const sent = sentAnnotationAt(state, node);
+    return sent ? { anchor: sent.card, data: previewFromAnnotation(sent.annotation, sent.label) } : null;
+  }
+  const label = attachmentLabelOf(chip);
+  const parsed = label ? parseSubtitle(label.subtitle, SOURCE_TITLES) : null;
+  const agentId = agentIdFor(chip);
+  if (!label || !parsed || !agentId) return null;
+  const number = identifierNumber(parsed.identifier);
+  if (number !== null) {
+    const annotation = state.store.forAgent(agentId).find((item) => item.number === number);
+    return annotation ? { anchor: chip, data: previewFromAnnotation(annotation, label.subtitle) } : null;
+  }
+  const text = ownerOf(state, agentId)?.pickerText(agentId, label.title) ?? null;
+  const data = text ? previewFromAgentText(text, label.subtitle) : null;
+  return data ? { anchor: chip, data } : null;
+}
+
+/**
+ * Pins the quote cards of a just-sent message to the chips that left the
+ * composer. Only the newest user message of a chat is a candidate, and only
+ * shortly after it first appeared; see `SentHistory.bind`.
+ */
+function bindSentMessages(state: Shared): void {
+  const sent = state.sent;
+  const seen = state.seen;
+  if (!sent || !seen) return;
+  const now = Date.now();
+  const rows = sentMessageRows();
+  // The newest user message of each chat: the highest list position, or the
+  // last in document order when the list does not number its rows.
+  const newest = new Map<any, { row: any; index: number | null }>();
+  for (const { row, index } of rows) {
+    const scroller = row.closest(CHAT_SCROLL);
+    if (!scroller) continue;
+    const best = newest.get(scroller);
+    if (!best || index === null || best.index === null || index >= best.index) newest.set(scroller, { row, index });
+  }
+  for (const { row, messageId } of rows) {
+    const agentId = agentIdFor(row);
+    if (!agentId) continue;
+    const seenKey = `${agentId}\n${messageId}`;
+    let seenAt = seen.get(seenKey);
+    if (seenAt === undefined) {
+      seenAt = now;
+      seen.set(seenKey, now);
+    }
+    if (now - seenAt > BIND_WINDOW_MS * 2 || sent.isBound(agentId, messageId)) continue;
+    const scroller = row.closest(CHAT_SCROLL);
+    if (scroller && newest.get(scroller)?.row !== row) continue;
+    const cards: SentCard[] = [];
+    for (const card of sentAttachmentCards(row, acceptsSubtitle)) {
+      const number = subtitleNumber(card.subtitle);
+      if (number !== null) cards.push({ number, title: card.title });
+    }
+    if (cards.length > 0) sent.bind(agentId, messageId, cards, seenAt);
+  }
+  for (const [seenKey, at] of seen) if (now - at > SEEN_TTL_MS) seen.delete(seenKey);
+}
+
 /**
  * Builds the shared UI with this bundle's code. Called by every instance that
  * starts: on a reload or upgrade the new bundle starts before the old one stops,
@@ -91,7 +229,10 @@ function startUi(state: Shared): void {
   for (const item of state.store.list()) store.add(item);
   state.store = store;
   state.cache = new AnnotationCache(storage());
+  state.sent = new SentHistory(storage(), titleOf);
+  state.seen ??= new Map();
   let selection: SelectionLayer | null = null;
+  const toast = installToast();
   const highlights = installHighlights(store, "0", {
     onBadgeClick(id) {
       const item = store.get(id);
@@ -112,6 +253,27 @@ function startUi(state: Shared): void {
       const owner = state.instances.get(item.owner) ?? ownerOf(state, item.agentId);
       return owner ? owner.edit(id, comment) : (anyInstance(state)?.t("errors.noComposer") ?? "");
     },
+    remove(id, draft, from) {
+      const item = store.get(id);
+      if (!item) return anyInstance(state)?.t("errors.annotationGone") ?? "";
+      const owner = state.instances.get(item.owner) ?? ownerOf(state, item.agentId);
+      if (!owner) return anyInstance(state)?.t("errors.noComposer") ?? "";
+      const deleted = owner.remove(id);
+      if (typeof deleted === "string") return deleted;
+      state.tray?.update();
+      toast.show({
+        text: owner.deletedText(deleted.annotation.number),
+        actionLabel: owner.t("toast.undo"),
+        onAction() {
+          const restorer = state.instances.get(owner.token) ?? ownerOf(state, deleted.annotation.agentId);
+          restorer?.restore(deleted, draft);
+          state.tray?.update();
+        },
+        around: from.around,
+        paletteFrom: from.paletteFrom,
+      });
+      return null;
+    },
     copy: copyText,
     setDraft: (range) => highlights.setDraft(range),
     setActive: (id) => highlights.setActive(id),
@@ -121,11 +283,27 @@ function startUi(state: Shared): void {
     subscribeStore: (listener) => store.subscribe(listener),
   });
   highlights.ignore(selection.element);
+  const preview = installPreview({
+    resolve: (node) => previewAt(state, node),
+    isRemoveButton: isPluginChipRemove,
+    blocked: () => selection?.isOpen() ?? false,
+  });
+  highlights.ignore(preview.element);
+  highlights.ignore(toast.element);
   state.highlights = highlights;
   state.selection = selection;
+  state.preview = preview;
+  state.toast = toast;
+  state.tray = installTray({
+    isQuoteChip: (chip) => {
+      const label = attachmentLabelOf(chip);
+      return Boolean(label && acceptsSubtitle(label.subtitle));
+    },
+  });
   state.jump = installJump({
     sourceTitle: () => anyInstance(state)?.t("source.title") ?? "",
     find: (agentId, number) => state.store.forAgent(agentId).find((item) => item.number === number),
+    findSent: (node) => sentAnnotationAt(state, node),
     highlights,
   });
 }
@@ -133,8 +311,14 @@ function startUi(state: Shared): void {
 function stopUi(state: Shared): void {
   state.jump?.();
   state.jump = null;
+  state.preview?.dispose();
+  state.toast?.dispose();
+  state.tray?.dispose();
   state.selection?.dispose();
   state.highlights?.dispose();
+  state.preview = null;
+  state.toast = null;
+  state.tray = null;
   state.selection = null;
   state.highlights = null;
 }
@@ -151,6 +335,7 @@ export function installAnnotations(client: PluginClientContext): () => void {
     token,
     owns: (agentId) => composerOf(agentId) !== null,
     t: (key) => client.i18n.t(messages, key),
+    deletedText: (number) => client.i18n.t(messages, "toast.deleted", { number }),
     add(capture, comment) {
       const composer = composerOf(capture.agentId);
       if (!composer) return client.i18n.t(messages, "errors.noComposer");
@@ -167,6 +352,8 @@ export function installAnnotations(client: PluginClientContext): () => void {
         comment: comment.trim(),
         anchor: capture.anchor,
         rangeText: capture.rangeText,
+        preview: capture.preview,
+        title: chipTitle(capture.preview),
         createdAt: Date.now(),
       };
       try {
@@ -175,7 +362,7 @@ export function installAnnotations(client: PluginClientContext): () => void {
           item: {
             id: annotation.id,
             identifier: String(annotation.number),
-            title: chipTitle(capture.preview),
+            title: annotation.title!,
             url: `paseo-annotate://annotation/${annotation.id}`,
             text: formatForAgent(annotation),
             resourceType: "annotation",
@@ -186,6 +373,7 @@ export function installAnnotations(client: PluginClientContext): () => void {
       }
       state.store.add(annotation);
       state.cache.put(annotation);
+      state.tray?.update();
       return null;
     },
     edit(id, comment) {
@@ -219,6 +407,78 @@ export function installAnnotations(client: PluginClientContext): () => void {
       if (stored) state.cache.put(stored);
       return null;
     },
+    remove(id) {
+      const existing = state.store.get(id);
+      if (!existing) return client.i18n.t(messages, "errors.annotationGone");
+      const composer = composerOf(existing.agentId);
+      if (!composer) return client.i18n.t(messages, "errors.noComposer");
+      const ownItems = composer.attachments
+        .filter((chip) => chip.sourceId === SOURCE_ID)
+        .map((chip) => chip.item);
+      const item = ownItems.find((candidate) => candidate.id === id);
+      if (!item) return client.i18n.t(messages, "errors.annotationGone");
+      try {
+        composer.removeAttachment({ sourceId: SOURCE_ID, itemId: id });
+      } catch (cause) {
+        return cause instanceof Error ? cause.message : String(cause);
+      }
+      // The numbers of the chips left stay as they are (ADR-002).
+      state.store.remove(id);
+      state.cache.delete([id]);
+      return { annotation: existing, item: { ...item }, before: ownItems.map((candidate) => candidate.id) };
+    },
+    restore(deleted, comment) {
+      if (state.store.get(deleted.annotation.id)) return null;
+      const agentId = deleted.annotation.agentId;
+      const composer = composerOf(agentId);
+      if (!composer) return client.i18n.t(messages, "errors.noComposer");
+      let annotation: Annotation = { ...deleted.annotation, owner: token, comment: comment ?? deleted.annotation.comment };
+      // Every chip was cleared and new ones took the number in the meantime: take the next one.
+      if (state.store.forAgent(agentId).some((item) => item.number === annotation.number)) {
+        annotation = { ...annotation, number: state.store.nextNumber(agentId) };
+      }
+      const restored: AttachmentItem = {
+        ...deleted.item,
+        identifier: String(annotation.number),
+        text: formatForAgent(annotation),
+      };
+      const ownItems = composer.attachments
+        .filter((chip) => chip.sourceId === SOURCE_ID)
+        .map((chip) => chip.item);
+      const plan = planRestore(ownItems, deleted.before, restored);
+      if (!plan) return null;
+      let firstError: string | null = null;
+      for (const itemId of plan.removeIds) {
+        try {
+          composer.removeAttachment({ sourceId: SOURCE_ID, itemId });
+        } catch (cause) {
+          firstError ??= cause instanceof Error ? cause.message : String(cause);
+        }
+      }
+      for (const item of plan.addItems) {
+        try {
+          composer.addAttachment({ sourceId: SOURCE_ID, item });
+        } catch (cause) {
+          firstError ??= cause instanceof Error ? cause.message : String(cause);
+        }
+      }
+      // `attachments` is a snapshot taken when the composer was looked up: look it up again.
+      const after = composerOf(agentId);
+      if (!after?.attachments.some((chip) => chip.sourceId === SOURCE_ID && chip.item.id === annotation.id)) {
+        return firstError ?? client.i18n.t(messages, "errors.noComposer");
+      }
+      state.store.add(annotation);
+      state.cache.put(annotation);
+      return firstError;
+    },
+    pickerText(agentId, title) {
+      const composer = composerOf(agentId);
+      if (!composer) return null;
+      const matches = composer.attachments.filter(
+        (chip) => chip.sourceId === SOURCE_ID && !state.store.get(chip.item.id) && chip.item.title === title,
+      );
+      return matches.length === 1 ? (matches[0]!.item.text ?? null) : null;
+    },
   };
 
   /** Matches the store to this host's composers. Composers are local state, so this is cheap. */
@@ -231,7 +491,11 @@ export function installAnnotations(client: PluginClientContext): () => void {
       const chips = composer.attachments.filter((chip) => chip.sourceId === SOURCE_ID).map((chip) => ({ id: chip.item.id }));
       const removed = state.store.reconcile(token, agentId, chips, (id) => state.cache.get(id));
       state.cache.delete(removed.map((item) => item.id));
+      // Sent or removed with X: kept briefly so a sent message's cards can find theirs.
+      state.sent?.record(removed);
     }
+    bindSentMessages(state);
+    state.tray?.update();
     reportFocus();
   };
 

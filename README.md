@@ -31,6 +31,21 @@ See [OVERVIEW.md](OVERVIEW.md) for what it does, what the agent receives, and th
   </tr>
 </table>
 
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/en-4-preview.png" alt="Hover preview card open above Annotation 1 showing the full quoted passage and comment" width="100%" />
+      <br />
+      <sub>4. Hover any chip to preview the full quote and comment</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/en-5-edit.png" alt="Compact inline edit pill open above badge 2 with the comment input, delete button, and save button" width="100%" />
+      <br />
+      <sub>5. Click a badge to edit or delete in place</sub>
+    </td>
+  </tr>
+</table>
+
 ## Install
 
 Requires Paseo 0.18.2 or later. Enable plugins under **Settings → Plugins**, then install from the Paseo plugin registry:
@@ -47,17 +62,20 @@ paseo plugin install npm:paseo-annotate
 
 ## Keys
 
-| Where         | Key          | Effect                   |
-| ------------- | ------------ | ------------------------ |
-| Comment field | Enter        | Add the chip             |
-| Comment field | Shift+Enter  | New line                 |
-| Comment field | Esc          | Cancel                   |
+| Where                 | Key                       | Effect                        |
+| --------------------- | ------------------------- | ----------------------------- |
+| Comment field         | Enter                     | Add the chip or save the edit |
+| Comment field         | Shift+Enter               | New line                      |
+| Comment field (edit)  | Cmd+Backspace / Ctrl+Backspace | Delete the annotation    |
+| Comment field         | Esc                       | Cancel                        |
 
 ## How it works
 
 - Chips are attachments from the plugin's own attachment source, added with the composer API (`client.composers({ agentId })`, `addAttachment`). The composer owns them: its X removes them and sending clears them.
-- Clicking a chip scrolls the chat back to the quoted passage and briefly flashes its highlight, even when the virtualized list has unmounted that reply.
-- Clicking a number badge in the reply opens a compact comment editor to add, change, or clear the comment on that annotation without removing the chip.
+- Hovering a chip in the message box, or a quote card on a sent message from the current session, shows a preview card with the full passage and comment. You can move the pointer into the card to scroll or copy long quotes.
+- Clicking a chip or a sent quote card scrolls the chat back to the quoted passage and briefly flashes its highlight, even when the virtualized list has unmounted that reply.
+- Clicking a number badge in the reply opens a compact comment editor to add, change, or clear the comment, or delete the annotation right away with an Undo toast that restores its comment and original chip position.
+- Once five or more annotation chips sit in the message box, the attachment tray caps itself at two scrollable rows so large batches of quotes do not cover the chat.
 - When a quoted passage is short or repeats in the same reply, the text sent to the agent automatically adds the nearest section heading and a short surrounding snippet (while keeping chips concise) so the agent knows which occurrence you meant.
 - Highlights use the CSS Custom Highlight API, and badges sit in an overlay of their own, so the plugin never edits the chat's DOM. When the virtualized chat list re-renders a reply, the passage is found again from its text and surrounding context.
 - The selection bar and comment field read Paseo's markup. Every selector the plugin relies on is in [`client/dom/host.ts`](client/dom/host.ts).

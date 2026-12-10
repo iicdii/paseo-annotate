@@ -23,6 +23,11 @@ const en = {
     placeholder: "Add an optional comment…",
     submit: "Add",
     save: "Save",
+    delete: "Delete annotation",
+  },
+  toast: {
+    deleted: "Annotation {{number}} deleted",
+    undo: "Undo",
   },
   errors: {
     noComposer: "The message box of this chat is not available.",
@@ -51,6 +56,11 @@ const ko: Shape<typeof en> = {
     placeholder: "코멘트 추가 (선택)…",
     submit: "추가",
     save: "저장",
+    delete: "인용 삭제",
+  },
+  toast: {
+    deleted: "인용 {{number}}번을 지웠습니다",
+    undo: "되돌리기",
   },
   errors: {
     noComposer: "이 채팅의 입력창을 찾지 못했습니다.",
@@ -77,6 +87,11 @@ const ja: Shape<typeof en> = {
     placeholder: "コメントを追加（任意）…",
     submit: "追加",
     save: "保存",
+    delete: "注釈を削除",
+  },
+  toast: {
+    deleted: "注釈 {{number}} を削除しました",
+    undo: "元に戻す",
   },
   errors: {
     noComposer: "このチャットの入力欄が見つかりません。",
@@ -103,6 +118,11 @@ const zhCN: Shape<typeof en> = {
     placeholder: "添加评论（可选）…",
     submit: "添加",
     save: "保存",
+    delete: "删除批注",
+  },
+  toast: {
+    deleted: "已删除批注 {{number}}",
+    undo: "撤销",
   },
   errors: {
     noComposer: "找不到此聊天的输入框。",
@@ -129,6 +149,11 @@ const es: Shape<typeof en> = {
     placeholder: "Añade un comentario opcional…",
     submit: "Añadir",
     save: "Guardar",
+    delete: "Eliminar anotación",
+  },
+  toast: {
+    deleted: "Anotación {{number}} eliminada",
+    undo: "Deshacer",
   },
   errors: {
     noComposer: "El cuadro de mensaje de este chat no está disponible.",
@@ -155,6 +180,11 @@ const fr: Shape<typeof en> = {
     placeholder: "Ajouter un commentaire facultatif…",
     submit: "Ajouter",
     save: "Enregistrer",
+    delete: "Supprimer l’annotation",
+  },
+  toast: {
+    deleted: "Annotation {{number}} supprimée",
+    undo: "Annuler",
   },
   errors: {
     noComposer: "La zone de message de ce chat n’est pas disponible.",
@@ -181,6 +211,11 @@ const ptBR: Shape<typeof en> = {
     placeholder: "Adicione um comentário opcional…",
     submit: "Adicionar",
     save: "Salvar",
+    delete: "Excluir anotação",
+  },
+  toast: {
+    deleted: "Anotação {{number}} excluída",
+    undo: "Desfazer",
   },
   errors: {
     noComposer: "A caixa de mensagem deste chat não está disponível.",
@@ -207,6 +242,11 @@ const ru: Shape<typeof en> = {
     placeholder: "Добавьте комментарий (необязательно)…",
     submit: "Добавить",
     save: "Сохранить",
+    delete: "Удалить аннотацию",
+  },
+  toast: {
+    deleted: "Аннотация {{number}} удалена",
+    undo: "Отменить",
   },
   errors: {
     noComposer: "Поле ввода этого чата недоступно.",
@@ -233,6 +273,11 @@ const ar: Shape<typeof en> = {
     placeholder: "أضف تعليقًا اختياريًا…",
     submit: "إضافة",
     save: "حفظ",
+    delete: "حذف التعليق التوضيحي",
+  },
+  toast: {
+    deleted: "تم حذف التعليق التوضيحي {{number}}",
+    undo: "تراجع",
   },
   errors: {
     noComposer: "مربع الرسائل لهذه الدردشة غير متاح.",

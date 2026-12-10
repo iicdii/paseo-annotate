@@ -56,3 +56,33 @@ export function planRewrite<Item extends { id: string; text: string }>(
     addItems: tail.map((item, offset) => (offset === 0 ? { ...item, text: nextText } : { ...item })),
   };
 }
+
+export interface RestorePlan<Item> extends RewritePlan<Item> {
+  /** True when the chip goes back to its old place, false when it is appended. */
+  inPlace: boolean;
+}
+
+/**
+ * Plans putting a deleted chip back, for Undo. `before` is this plugin's chip
+ * order right before the delete. When the chips the user kept are still in that
+ * order (new chips may follow them), the chip goes back to its old place with
+ * the same tail re-attach as `planRewrite`. When they changed in between, it is
+ * appended instead. Returns null when the chip is already back.
+ */
+export function planRestore<Item extends { id: string }>(
+  items: readonly Item[],
+  before: readonly string[],
+  restored: Item,
+): RestorePlan<Item> | null {
+  if (items.some((item) => item.id === restored.id)) return null;
+  const position = before.indexOf(restored.id);
+  const kept = before.filter((id) => id !== restored.id);
+  const unchanged = position >= 0 && kept.every((id, index) => items[index]?.id === id);
+  if (!unchanged) return { removeIds: [], addItems: [{ ...restored }], inPlace: false };
+  const tail = items.slice(position);
+  return {
+    removeIds: tail.map((item) => item.id),
+    addItems: [{ ...restored }, ...tail.map((item) => ({ ...item }))],
+    inPlace: true,
+  };
+}

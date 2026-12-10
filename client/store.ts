@@ -28,6 +28,14 @@ export interface Annotation {
   anchor: Anchor;
   /** `range.toString()` when it was made: a cheap check that a live range still holds. */
   rangeText: string;
+  /**
+   * `selection.toString().trim()` when it was made: the plain-text preview the
+   * comment card and the hover preview share, with line breaks between blocks.
+   * Missing in older caches.
+   */
+  preview?: string;
+  /** The chip title, matched against the cards of a sent message. Missing in older caches. */
+  title?: string;
   createdAt: number;
 }
 
@@ -252,7 +260,7 @@ export class AnnotationCache {
   }
 }
 
-function isAnnotation(value: unknown): value is Annotation {
+export function isAnnotation(value: unknown): value is Annotation {
   if (!value || typeof value !== "object") return false;
   const item = value as Partial<Annotation>;
   const anchor = item.anchor as Partial<Annotation["anchor"]> | null | undefined;
@@ -268,6 +276,8 @@ function isAnnotation(value: unknown): value is Annotation {
     typeof item.quote === "string" &&
     typeof item.comment === "string" &&
     typeof item.rangeText === "string" &&
+    (item.preview === undefined || typeof item.preview === "string") &&
+    (item.title === undefined || typeof item.title === "string") &&
     Number.isFinite(item.createdAt) &&
     (code === null || (typeof code === "object" && code !== null)) &&
     (item.context === undefined || item.context === null || isQuoteContext(item.context)) &&
@@ -296,4 +306,194 @@ function isQuoteContext(value: unknown): value is QuoteContext {
         Number.isInteger(match.total) &&
         (match.total as number) >= (match.index as number)))
   );
+}
+
+// ---------------------------------------------------------------------------
+// Sent history, so the quote cards of a sent message can show their passage.
+
+/**
+ * Annotations that left the composer, kept so the quote cards of a sent message
+ * can still show their passage. No DOM here, so it runs under `node --test`.
+ *
+ * A sent message shows each chip as a card with only its title and "Annotation
+ * N"; the chip's id is gone. Numbers restart in every turn, so a card is never
+ * matched by its number alone. Instead, when a new user message appears, its
+ * cards are matched once against the chips that left the composer moments
+ * before, and the result is pinned to the message id. Chips removed with their
+ * X never get a message, so they expire on their own.
+ */
+
+export interface SentCard {
+  number: number;
+  /** The card title as shown, the chip title when it was sent. */
+  title: string;
+}
+
+interface SentEntry {
+  annotation: Annotation;
+  removedAt: number;
+}
+
+interface Binding {
+  agentId: string;
+  messageId: string;
+  ids: string[];
+  boundAt: number;
+}
+
+interface State {
+  entries: Record<string, SentEntry>;
+  bindings: Record<string, Binding>;
+}
+
+export const SENT_KEY = "paseo-annotate:sent:v1";
+/** How far apart a chip leaving the composer and its message appearing may be. */
+export const BIND_WINDOW_MS = 5_000;
+/** Chips that never matched a message (removed with X) are dropped after this. */
+const UNBOUND_TTL_MS = 60_000;
+// TTL_MS and MAX_ENTRIES: the same policy as the annotation cache above.
+
+export class SentHistory {
+  private readonly storage: KeyValueStorage | null;
+  private readonly now: () => number;
+  private readonly titleOf: (annotation: Annotation) => string;
+  private state: State | null = null;
+
+  constructor(
+    storage: KeyValueStorage | null,
+    titleOf: (annotation: Annotation) => string,
+    now: () => number = Date.now,
+  ) {
+    this.storage = storage;
+    this.titleOf = titleOf;
+    this.now = now;
+  }
+
+  /** Chips that just left the composer, by X or by sending. */
+  record(annotations: readonly Annotation[]): void {
+    if (annotations.length === 0) return;
+    const state = this.read();
+    const removedAt = this.now();
+    for (const annotation of annotations) state.entries[annotation.id] = { annotation, removedAt };
+    this.write(state);
+  }
+
+  isBound(agentId: string, messageId: string): boolean {
+    return key(agentId, messageId) in this.read().bindings;
+  }
+
+  /**
+   * Pins a sent message's cards to the chips that left the composer around
+   * `seenAt`, when the message first appeared. Every card must match an entry
+   * of the same agent with the same number and title that no other message
+   * took; when several do, the one closest in time wins. Returns the bound
+   * annotations, or null when the cards do not match (yet).
+   */
+  bind(agentId: string, messageId: string, cards: readonly SentCard[], seenAt: number): Annotation[] | null {
+    const state = this.read();
+    const existing = state.bindings[key(agentId, messageId)];
+    if (existing) return this.resolve(state, existing);
+    if (cards.length === 0) return null;
+    const taken = new Set<string>();
+    for (const binding of Object.values(state.bindings)) for (const id of binding.ids) taken.add(id);
+    const picked: string[] = [];
+    for (const card of cards) {
+      let best: SentEntry | null = null;
+      for (const entry of Object.values(state.entries)) {
+        const item = entry.annotation;
+        if (item.agentId !== agentId || item.number !== card.number) continue;
+        if (taken.has(item.id) || picked.includes(item.id)) continue;
+        if (Math.abs(entry.removedAt - seenAt) > BIND_WINDOW_MS) continue;
+        if (collapse(this.titleOf(item)) !== collapse(card.title)) continue;
+        if (!best || Math.abs(entry.removedAt - seenAt) < Math.abs(best.removedAt - seenAt)) best = entry;
+      }
+      if (!best) return null;
+      picked.push(best.annotation.id);
+    }
+    const binding: Binding = { agentId, messageId, ids: picked, boundAt: this.now() };
+    state.bindings[key(agentId, messageId)] = binding;
+    this.write(state);
+    return this.resolve(state, binding);
+  }
+
+  /** The annotations pinned to a sent message, in card order. */
+  lookup(agentId: string, messageId: string): Annotation[] {
+    const state = this.read();
+    const binding = state.bindings[key(agentId, messageId)];
+    return binding ? this.resolve(state, binding) : [];
+  }
+
+  private resolve(state: State, binding: Binding): Annotation[] {
+    return binding.ids.map((id) => state.entries[id]?.annotation).filter((item): item is Annotation => Boolean(item));
+  }
+
+  private read(): State {
+    if (this.state) return this.state;
+    const state: State = { entries: {}, bindings: {} };
+    try {
+      const raw = this.storage?.getItem(SENT_KEY) ?? null;
+      const parsed = raw ? (JSON.parse(raw) as Partial<State>) : null;
+      for (const [id, value] of Object.entries(parsed?.entries ?? {})) {
+        const entry = value as Partial<SentEntry> | null;
+        if (entry && isAnnotation(entry.annotation) && entry.annotation.id === id && Number.isFinite(entry.removedAt)) {
+          state.entries[id] = { annotation: entry.annotation, removedAt: entry.removedAt as number };
+        }
+      }
+      for (const [name, value] of Object.entries(parsed?.bindings ?? {})) {
+        const binding = value as Partial<Binding> | null;
+        if (
+          binding &&
+          typeof binding.agentId === "string" &&
+          typeof binding.messageId === "string" &&
+          Array.isArray(binding.ids) &&
+          binding.ids.every((id) => typeof id === "string") &&
+          Number.isFinite(binding.boundAt) &&
+          name === key(binding.agentId, binding.messageId)
+        ) {
+          state.bindings[name] = binding as Binding;
+        }
+      }
+    } catch {
+      // Unreadable storage: start empty.
+    }
+    this.state = this.prune(state);
+    return this.state;
+  }
+
+  /** Drops expired entries, keeps the newest within the cap, and bindings whose entries are gone. */
+  private prune(state: State): State {
+    const now = this.now();
+    const bound = new Set<string>();
+    for (const binding of Object.values(state.bindings)) for (const id of binding.ids) bound.add(id);
+    const kept = Object.values(state.entries)
+      .filter((entry) => entry.removedAt >= now - TTL_MS)
+      .filter((entry) => bound.has(entry.annotation.id) || entry.removedAt >= now - UNBOUND_TTL_MS)
+      .sort((a, b) => b.removedAt - a.removedAt)
+      .slice(0, MAX_ENTRIES);
+    const entries = Object.fromEntries(kept.map((entry) => [entry.annotation.id, entry]));
+    const bindings: Record<string, Binding> = {};
+    for (const [name, binding] of Object.entries(state.bindings)) {
+      const ids = binding.ids.filter((id) => id in entries);
+      if (ids.length > 0) bindings[name] = { ...binding, ids };
+    }
+    return { entries, bindings };
+  }
+
+  private write(state: State): void {
+    this.state = this.prune(state);
+    if (!this.storage) return;
+    try {
+      this.storage.setItem(SENT_KEY, JSON.stringify(this.state));
+    } catch {
+      // Storage full or unavailable: sent cards just lose their preview after a reload.
+    }
+  }
+}
+
+function key(agentId: string, messageId: string): string {
+  return `${agentId}\n${messageId}`;
+}
+
+function collapse(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
 }

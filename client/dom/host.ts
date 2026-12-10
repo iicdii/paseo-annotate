@@ -16,6 +16,13 @@ declare const ClipboardEvent: any;
 
 /** One chat transcript. Inactive tabs keep theirs mounted with `display: none`. */
 export const CHAT_SCROLL = '[data-testid="agent-chat-scroll"]';
+/** The React root the app renders into. */
+const APP_ROOT = "#root";
+/**
+ * Layers drawn over the chat: popovers, menus and sheets portal into
+ * `#overlay-root` (z-index 1); a modal is marked `aria-modal`.
+ */
+const OVERLAY_LAYER = '#overlay-root, [aria-modal="true"]';
 /** A chat row, positioned by the virtualized list. Its id survives re-renders. */
 export const MESSAGE_ROW = "[data-message-id]";
 export const MESSAGE_ID_ATTRIBUTE = "data-message-id";
@@ -27,6 +34,11 @@ const ACTIVE_AGENT_TAB = '[data-testid^="workspace-tab-agent_"][aria-selected="t
 const AGENT_TAB_PREFIX = "workspace-tab-agent_";
 /** The open button of a plugin attachment chip above the message box. Its X is a sibling. */
 export const PLUGIN_CHIP = '[data-testid="composer-plugin-resource-attachment-pill"]';
+/** The row of attachment chips above the message box (a wrapping flex row, one child per chip). */
+export const ATTACHMENT_TRAY = '[data-testid="composer-attachment-tray"]';
+/** A sent user message, inside its chat row. Its attachments render as cards with a title and a subtitle. */
+export const USER_MESSAGE = '[data-testid="user-message"]';
+const BUTTON = 'button, [role="button"]';
 /** The virtualized list's position of a row. */
 export const ROW_INDEX_ATTRIBUTE = "data-index";
 /** Markdown serialization hints on rendered assistant messages. */
@@ -49,6 +61,19 @@ export function isWeb(): boolean {
 export function elementOf(node: any): any | null {
   if (!node) return null;
   return node.nodeType === ELEMENT_NODE ? node : node.parentElement;
+}
+
+/**
+ * Whether `element` belongs to a layer over the chat: `#overlay-root`, a modal,
+ * or a portal beside the app root (React Native Web mounts `<Modal>`, the
+ * attachment lightbox among them, in a `body` child of its own).
+ */
+export function isOverlayLayer(element: any): boolean {
+  if (!element?.closest) return false;
+  if (element.closest(OVERLAY_LAYER)) return true;
+  const app = document.querySelector(APP_ROOT);
+  if (!app || element === document.body || element === document.documentElement) return false;
+  return !app.contains(element) && document.body.contains(element);
 }
 
 export function isVisible(element: any): boolean {
@@ -127,6 +152,111 @@ function agentIdOf(tab: any | null): string | null {
   return testId?.startsWith(AGENT_TAB_PREFIX) ? testId.slice(AGENT_TAB_PREFIX.length) || null : null;
 }
 
+// ---------------------------------------------------------------------------
+// Attachment chips and the cards of sent messages.
+//
+// Both render Paseo's attachment label: an icon, then a column of two one-line
+// texts, the title and the subtitle ("Annotation 3"). The subtitle is how a
+// card of this plugin is told apart; it carries no id.
+
+/** Title and subtitle texts of an attachment label. */
+export interface AttachmentLabelText {
+  title: string;
+  subtitle: string;
+}
+
+/** A sent message's attachment card, matched by its subtitle. */
+export interface SentAttachmentCard {
+  card: any;
+  title: string;
+  subtitle: string;
+}
+
+/** The plugin chip under `node`, if any. Its X is not part of it. */
+export function pluginChipOf(node: any): any | null {
+  return elementOf(node)?.closest(PLUGIN_CHIP) ?? null;
+}
+
+/** True over a plugin chip's X button, a sibling of the chip in the same wrapper. */
+export function isPluginChipRemove(node: any): boolean {
+  const button = elementOf(node)?.closest(BUTTON);
+  if (!button || button.matches(PLUGIN_CHIP)) return false;
+  const wrapper = button.parentElement;
+  return Boolean(wrapper && Array.from(wrapper.children).some((child: any) => child !== button && child.matches(PLUGIN_CHIP)));
+}
+
+/** The title and subtitle inside a chip or card, read as its last two leaf texts. */
+export function attachmentLabelOf(container: any): AttachmentLabelText | null {
+  const texts = leafTexts(container);
+  if (texts.length < 2) return null;
+  const subtitle = texts[texts.length - 1]!;
+  const title = texts[texts.length - 2]!;
+  return { title: title.textContent.trim(), subtitle: subtitle.textContent.trim() };
+}
+
+/** Chat rows of sent user messages that are on screen. */
+export function sentMessageRows(): Array<{ row: any; messageId: string; index: number | null }> {
+  const rows: Array<{ row: any; messageId: string; index: number | null }> = [];
+  for (const message of Array.from(document.querySelectorAll(USER_MESSAGE)) as any[]) {
+    const row = message.closest(MESSAGE_ROW);
+    const messageId = row?.getAttribute(MESSAGE_ID_ATTRIBUTE);
+    if (!row || !messageId || !isVisible(row)) continue;
+    rows.push({ row, messageId, index: rowIndexOf(row) });
+  }
+  return rows;
+}
+
+/**
+ * The attachment cards of a sent message whose subtitle `accepts`. A card is
+ * the frame around the label: the subtitle's column, its label body, then the
+ * bordered frame.
+ */
+export function sentAttachmentCards(row: any, accepts: (subtitle: string) => boolean): SentAttachmentCard[] {
+  const message = row.matches?.(USER_MESSAGE) ? row : row.querySelector(USER_MESSAGE);
+  if (!message) return [];
+  const cards: SentAttachmentCard[] = [];
+  for (const subtitle of leafTexts(message)) {
+    const text = subtitle.textContent.trim();
+    if (!accepts(text)) continue;
+    const column = subtitle.parentElement;
+    const title = subtitle.previousElementSibling;
+    const card = column?.parentElement?.parentElement;
+    if (!column || !title || !card || !message.contains(card) || card === message) continue;
+    cards.push({ card, title: title.textContent.trim(), subtitle: text });
+  }
+  return cards;
+}
+
+/** The sent card under `node`, with its chat row. */
+export function sentCardOf(
+  node: any,
+  accepts: (subtitle: string) => boolean,
+): { card: SentAttachmentCard; row: any; messageId: string } | null {
+  const element = elementOf(node);
+  const message = element?.closest(USER_MESSAGE);
+  const row = message?.closest(MESSAGE_ROW);
+  const messageId = row?.getAttribute(MESSAGE_ID_ATTRIBUTE);
+  if (!message || !row || !messageId) return null;
+  const card = sentAttachmentCards(message, accepts).find((item) => item.card.contains(element));
+  return card ? { card, row, messageId } : null;
+}
+
+/** Attachment trays on screen, each with its plugin chips. */
+export function attachmentTrays(): Array<{ tray: any; chips: any[] }> {
+  return (Array.from(document.querySelectorAll(ATTACHMENT_TRAY)) as any[])
+    .filter(isVisible)
+    .map((tray) => ({ tray, chips: Array.from(tray.querySelectorAll(PLUGIN_CHIP)) as any[] }));
+}
+
+/** Elements with text and no child elements, in document order. */
+function leafTexts(container: any): any[] {
+  const out: any[] = [];
+  for (const element of Array.from(container.querySelectorAll("*")) as any[]) {
+    if (element.childElementCount === 0 && element.textContent.trim()) out.push(element);
+  }
+  return out;
+}
+
 /** Set when the whole selection sits in one code block or code span. */
 export function codeOf(range: any): { language: string | null } | null {
   const common = elementOf(range.commonAncestorContainer);
@@ -200,6 +330,25 @@ function mix(a: Rgba, b: Rgba, amount: number): Rgba {
 
 function luminance([r, g, b]: Rgba): number {
   return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+}
+
+/**
+ * The element popups over `node` take their colors from. Containers in the app
+ * do not carry the theme's text color, only text does; and a code span or a
+ * link tints its text. So: the enclosing prose block of a reply (any prose
+ * block of it inside a code block), or the first text inside a chip or card.
+ */
+export function paletteAnchorOf(node: any): any {
+  const element = elementOf(node);
+  if (!element) return node;
+  const reply = element.closest(ASSISTANT_MESSAGE);
+  if (reply) {
+    const block = blockOf(element, reply);
+    if (block && !isCodeBlock(block) && !block.closest(CODE_BLOCK)) return block;
+    const prose = (Array.from(reply.querySelectorAll(BLOCK)) as any[]).find((candidate) => !isCodeBlock(candidate) && !candidate.closest(CODE_BLOCK));
+    return prose ?? element;
+  }
+  return leafTexts(element)[0] ?? element;
 }
 
 /** CSS custom properties for popups placed over `anchor`. */
