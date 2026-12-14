@@ -1,6 +1,15 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 
+/**
+ * The URL of every chip this plugin attaches. A chip's press opens its URL, and
+ * the chip carries no page to open. Paseo 0.20.0 and later ask before opening a
+ * custom scheme and then hand it to the OS; `about:` is a scheme they block, so
+ * the press does nothing on every platform. Earlier releases ignore any URL that
+ * is not HTTP(S). See ADR-016.
+ */
+export const CHIP_URL = "about:blank";
+
 export const annotationItemSchema = z.object({
   id: z.string(),
   identifier: z.string(),

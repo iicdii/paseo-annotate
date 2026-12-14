@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decideEdit, isCommentDirty, normalizeComment, planRestore, planRewrite, submitButtonTone } from "../client/edit-plan.ts";
+import { decideEdit, isCommentDirty, normalizeComment, planRestore, planRewrite, submitButtonTone, withChipUrl } from "../client/edit-plan.ts";
+import { CHIP_URL } from "../shared/contracts.ts";
 
 test("normalizeComment trims whitespace and normalizes line endings", () => {
   assert.equal(normalizeComment("  hello \r\n world  \n"), "hello\n world");
@@ -120,4 +121,31 @@ test("planRestore carries the text it is given, so an unsaved comment comes back
 
 test("planRestore does nothing when the chip is already back", () => {
   assert.equal(planRestore([chip("a"), chip("b")], ["a", "b"], chip("b")), null);
+});
+
+test("withChipUrl moves re-attached chips from an old URL to CHIP_URL", () => {
+  const items = [
+    { id: "a", text: "1", url: "paseo-annotate://annotation/a" },
+    { id: "b", text: "2", url: "paseo-annotate://paragraph/p-1" },
+    { id: "c", text: "3", url: CHIP_URL },
+  ];
+  const rewrite = withChipUrl(planRewrite(items, "a", "edited")!, CHIP_URL);
+  assert.deepEqual(rewrite.removeIds, ["a", "b", "c"]);
+  assert.deepEqual(rewrite.addItems.map((item) => item.url), [CHIP_URL, CHIP_URL, CHIP_URL]);
+  assert.equal(rewrite.addItems[0]!.text, "edited");
+  assert.equal(items[0]!.url, "paseo-annotate://annotation/a", "input untouched");
+});
+
+test("withChipUrl normalizes the URL of a restored chip and the tail it re-attaches", () => {
+  const items = [
+    { id: "a", text: "1", url: "paseo-annotate://annotation/a" },
+    { id: "c", text: "3", url: "paseo-annotate://annotation/c" },
+  ];
+  const restored = { id: "b", text: "2", url: "paseo-annotate://annotation/b" };
+  const inPlace = withChipUrl(planRestore(items, ["a", "b", "c"], restored)!, CHIP_URL);
+  assert.equal(inPlace.inPlace, true);
+  assert.deepEqual(inPlace.addItems.map((item) => [item.id, item.url]), [["b", CHIP_URL], ["c", CHIP_URL]]);
+  const appended = withChipUrl(planRestore(items, ["x", "b"], restored)!, CHIP_URL);
+  assert.equal(appended.inPlace, false);
+  assert.deepEqual(appended.addItems.map((item) => [item.id, item.url]), [["b", CHIP_URL]]);
 });

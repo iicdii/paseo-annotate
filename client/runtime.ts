@@ -1,7 +1,7 @@
 import type { PluginAttachmentItem } from "@getpaseo/plugin";
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { copyText } from "@getpaseo/plugin/client/ui";
-import { reportFocusRpc } from "../shared/contracts";
+import { CHIP_URL, reportFocusRpc } from "../shared/contracts";
 import { chipTitle, formatForAgent } from "../shared/format";
 import { installHighlights, type HighlightLayer } from "./dom/highlights";
 import {
@@ -22,10 +22,11 @@ import { installPreview, type PreviewLayer, type PreviewTarget } from "./dom/pre
 import { installSelection, type Capture, type SelectionLayer, type TextKey } from "./dom/selection";
 import { installToast, type ToastLayer } from "./dom/toast";
 import { installTray, type TrayLayer } from "./dom/tray";
-import { planRestore, planRewrite } from "./edit-plan";
+import { planRestore, planRewrite, withChipUrl } from "./edit-plan";
 import { messages } from "./i18n";
 import { resources } from "./i18n-resources";
 import { identifierNumber, parseSubtitle, previewFromAgentText, previewFromAnnotation } from "./preview-plan";
+import type { OwnAttachment } from "./jump-plan";
 import { SOURCE_ID } from "./source";
 import {
   AnnotationCache,
@@ -78,6 +79,11 @@ interface Instance {
   restore(deleted: DeletedChip, comment: string | null): string | null;
   /** The text of the one picker chip with this title, or null when none or several have it. */
   pickerText(agentId: string, title: string): string | null;
+  /**
+   * This plugin's chips in the agent's composer, or null when this host has no
+   * composer for it. Missing on an instance registered by an older bundle.
+   */
+  ownAttachments?(agentId: string): OwnAttachment[] | null;
   t(key: TextKey | "toast.undo"): string;
   deletedText(number: number): string;
 }
@@ -302,6 +308,15 @@ function startUi(state: Shared): void {
   });
   state.jump = installJump({
     sourceTitle: () => anyInstance(state)?.t("source.title") ?? "",
+    sourceTitles: SOURCE_TITLES,
+    ownAttachments: (agentId) => {
+      // During a reload an older bundle's instance of the same host may come first; skip it.
+      for (const instance of state.instances.values()) {
+        const items = instance.ownAttachments?.(agentId);
+        if (items) return items;
+      }
+      return null;
+    },
     find: (agentId, number) => state.store.forAgent(agentId).find((item) => item.number === number),
     findSent: (node) => sentAnnotationAt(state, node),
     highlights,
@@ -363,7 +378,7 @@ export function installAnnotations(client: PluginClientContext): () => void {
             id: annotation.id,
             identifier: String(annotation.number),
             title: annotation.title!,
-            url: `paseo-annotate://annotation/${annotation.id}`,
+            url: CHIP_URL,
             text: formatForAgent(annotation),
             resourceType: "annotation",
           },
@@ -385,8 +400,9 @@ export function installAnnotations(client: PluginClientContext): () => void {
         .filter((chip) => chip.sourceId === SOURCE_ID)
         .map((chip) => chip.item);
       const updated: Annotation = { ...existing, comment };
-      const plan = planRewrite(ownItems, id, formatForAgent(updated));
-      if (!plan) return client.i18n.t(messages, "errors.annotationGone");
+      const rewrite = planRewrite(ownItems, id, formatForAgent(updated));
+      if (!rewrite) return client.i18n.t(messages, "errors.annotationGone");
+      const plan = withChipUrl(rewrite, CHIP_URL);
       let firstError: string | null = null;
       for (const itemId of plan.removeIds) {
         try {
@@ -445,8 +461,9 @@ export function installAnnotations(client: PluginClientContext): () => void {
       const ownItems = composer.attachments
         .filter((chip) => chip.sourceId === SOURCE_ID)
         .map((chip) => chip.item);
-      const plan = planRestore(ownItems, deleted.before, restored);
-      if (!plan) return null;
+      const restorePlan = planRestore(ownItems, deleted.before, restored);
+      if (!restorePlan) return null;
+      const plan = withChipUrl(restorePlan, CHIP_URL);
       let firstError: string | null = null;
       for (const itemId of plan.removeIds) {
         try {
@@ -478,6 +495,13 @@ export function installAnnotations(client: PluginClientContext): () => void {
         (chip) => chip.sourceId === SOURCE_ID && !state.store.get(chip.item.id) && chip.item.title === title,
       );
       return matches.length === 1 ? (matches[0]!.item.text ?? null) : null;
+    },
+    ownAttachments(agentId) {
+      const composer = composerOf(agentId);
+      if (!composer) return null;
+      return composer.attachments
+        .filter((chip) => chip.sourceId === SOURCE_ID)
+        .map((chip) => ({ identifier: chip.item.identifier, title: chip.item.title }));
     },
   };
 

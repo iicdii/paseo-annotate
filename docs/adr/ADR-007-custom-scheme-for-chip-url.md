@@ -2,11 +2,11 @@
 
 ## 상태
 
-승인됨
+대체됨 (ADR-016으로 대체)
 
 - 날짜: 2026-12-02
 - 정한 사람: 유지보수자
-- 관련: [ADR-001](ADR-001-attachment-chips-over-prompt-insertion.md), [CIR-001](../cir/CIR-001-initial-annotation-plugin.md)
+- 관련: [ADR-016](ADR-016-about-blank-chip-url-and-click-guard.md), [ADR-001](ADR-001-attachment-chips-over-prompt-insertion.md), [CIR-001](../cir/CIR-001-initial-annotation-plugin.md)
 
 ## 맥락
 

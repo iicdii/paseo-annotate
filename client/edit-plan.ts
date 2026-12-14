@@ -86,3 +86,12 @@ export function planRestore<Item extends { id: string }>(
     inPlace: true,
   };
 }
+
+/**
+ * The plan with every chip it adds pointing at `url`. A chip attached by an
+ * earlier release still carries its old URL; re-attaching it is the chance to
+ * move it to the current one (ADR-016).
+ */
+export function withChipUrl<Item extends { url: string }, Plan extends RewritePlan<Item>>(plan: Plan, url: string): Plan {
+  return { ...plan, addItems: plan.addItems.map((item) => ({ ...item, url })) };
+}

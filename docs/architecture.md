@@ -16,7 +16,7 @@
 | 칩 추가와 삭제 | `client.composers({ agentId })`의 `addAttachment`와 `removeAttachment`를 사용한다. 등록한 첨부 소스만 허용하며 update API는 없다. `addAttachment`는 같은 `item.id`가 이미 있으면 무시하고, `composer.attachments`는 호출 시점의 이 플러그인 전용 스냅샷이다. |
 | 칩 렌더링 | Paseo 앱의 `PluginResourceAttachmentPill`이 소스 아이콘, `item.title`, 부제(`${source.title} ${item.identifier}`), 삭제(X) 버튼을 `[data-testid="composer-attachment-tray"]` 안에 줄바꿈 배치로 렌더링한다. |
 | 보낸 메시지 카드 | 전송 시 호스트가 플러그인 첨부를 낙관적 `user_message`에 `externalResource`로 붙여 `[data-testid="user-message"]` 안에 2줄 카드(제목, 부제)로 렌더링한다. 데몬 타임라인 스키마에는 첨부 필드가 없어 새로고침 후에는 카드가 남지 않는다. |
-| 칩 클릭 | 앱이 `openExternalUrl(item.url)`을 호출하며, 칩 본문(`[data-testid="composer-plugin-resource-attachment-pill"]`)의 `click` 이벤트는 `document` capture 단계까지 전파된다. `paseo-annotate://` 커스텀 스킴은 Paseo 0.18.2 실환경에서 오류 없이 무시된다. |
+| 칩 클릭 | 칩 본문(`[data-testid="composer-plugin-resource-attachment-pill"]`)의 `click`은 `document` capture 단계를 지난 뒤 앱 루트(`#root`)의 위임 핸들러에서 `onOpen`을 실행하고, 앱은 `openExternalUrl(item.url)`을 호출한다. Paseo 0.18.2~0.19.3은 비 HTTP(S) URL을 무시한다. 0.20.0 이상은 `classifyLink`로 분류하며, 커스텀 스킴(`external-protocol`)은 데스크톱(Electron)에서 외부 프로토콜 허용 창(허용 시 OS에 전달), 브라우저 웹에서 동의 없이 `window.open(url, "_blank", "noopener,noreferrer")`(새 탭 또는 브라우저 자체 처리), iOS·Android에서 동의 시트로 이어진다. `about:` 같은 차단 스킴(`blocked-scheme`)은 공식 `reference.md`에 "Ignored"로 적혀 있고, `openExternalUrl` 소스상 모든 플랫폼에서 조용히 반환된다. 그래서 칩 URL은 `CHIP_URL`(`about:blank`)이며, 데스크톱과 웹에서는 이 플러그인 칩으로 확인된 칩의 `click` 전파를 `document` capture 단계에서 멈춘다([ADR-016](adr/ADR-016-about-blank-chip-url-and-click-guard.md)). |
 | 프롬프트 전송 | 데몬의 `buildAgentPrompt`가 메인 텍스트 블록 뒤에 첨부 블록을 순서대로 붙이고, 각 프로바이더가 `attachment.text`를 전달한다. |
 | 첨부 메뉴 | 첨부 소스를 등록하면 입력창 첨부 메뉴에 검색 선택기가 자동으로 노출된다. 검색 RPC는 `{ query }`만 받으며, 서버 핸들러 문맥은 `{ paseo }`만 제공한다. |
 | 런타임 경계 | `shared/`는 `@getpaseo/plugin` 루트와 `zod`만 import할 수 있다. `defineTranslations`는 `@getpaseo/plugin/client` 전용이다. |
@@ -33,7 +33,7 @@ OVERVIEW.md              레지스트리 목록 페이지 (기능, 데이터 흐
 index.client.tsx         클라이언트 엔트리 (첨부 소스 등록, DOM 레이어 설치 및 정리)
 index.server.ts          서버 엔트리 (search, reportFocus RPC 핸들러 등록)
 shared/
-  contracts.ts           defineRpc 계약 (annotate.search, annotate.report-focus)
+  contracts.ts           defineRpc 계약 (annotate.search, annotate.report-focus), 칩 URL 상수 CHIP_URL
   format.ts              에이전트 전송 텍스트 포맷, 칩 제목, 마크다운 평문화
   paragraphs.ts          답변 문단 분리, 문단 해시 키, Paseo 내부 마크업 제거
 client/
@@ -42,8 +42,8 @@ client/
   source.ts              defineAttachmentSource 정의 (번역 PluginMessage 사용)
   anchor.ts              문맥 기반 재앵커링 순수 함수 (captureAnchor, findAnchor)
   context.ts             반복·짧은 인용의 섹션 경로·주변 문맥·출현 순번 계산 순수 함수
-  edit-plan.ts           코멘트 수정 판정, 제출 버튼 톤, 꼬리 칩 재추가·복원 계획 순수 함수
-  jump-plan.ts           가상화 목록 스크롤 방향, 비율 추정, 칩 번호 파싱 순수 함수
+  edit-plan.ts           코멘트 수정 판정, 제출 버튼 톤, 꼬리 칩 재추가·복원 계획, 재추가 칩 URL 정규화 순수 함수
+  jump-plan.ts           가상화 목록 스크롤 방향, 비율 추정, 칩 번호 파싱, 이 플러그인 칩 판정(클릭 전파 차단 대상) 순수 함수
   occlusion-plan.ts      모달·팝오버 가림 판정, 투명 backdrop 제외 순수 함수
   preview-plan.ts        호버 프리뷰 데이터 조립(산문 평문 통일), 선택기 텍스트 복원, 다국어 부제 파싱 순수 함수
   tray-plan.ts           트레이 2줄 상한 조건·높이·CSS 생성 순수 함수
@@ -54,7 +54,7 @@ client/
     text.ts              TreeWalker 텍스트 인덱싱, 오프셋 계산, Range 복원, 캡처 시점 블록 그룹핑
     selection.ts         선택 감지, 선택 막대, 코멘트 추가·수정 카드(삭제 버튼·단축키 포함, shadow root + slotted textarea)
     highlights.ts        CSS Custom Highlight, 인터랙티브 번호 배지 오버레이, 모달·팝오버 가림 감지, 재앵커링 루프, 원문 강조
-    jump.ts              칩·보낸 카드 클릭 감지, 가상화 목록 탐색 스크롤, 사용자 입력 취소
+    jump.ts              칩·보낸 카드 클릭 감지, 이 플러그인 칩의 click 전파 차단, 가상화 목록 탐색 스크롤, 사용자 입력 취소
     preview.ts           칩·보낸 카드 호버 프리뷰 카드 (shadow root, 툴팁 그룹 타이밍, 스크롤·복사 유지)
     toast.ts             삭제 후 5초 되돌리기 플로팅 토스트 (shadow root, 하단 2px 진행 바, 호버 시 일시 정지)
     tray.ts              인용 5개 이상 시 트레이 2줄 상한 `<style>` 주입·해제 및 새 칩 스크롤
@@ -115,13 +115,13 @@ interface Annotation {
   id: annotation.id,
   identifier: String(annotation.number),
   title: chipTitle(preview),
-  url: `paseo-annotate://annotation/${annotation.id}`,
+  url: CHIP_URL, // "about:blank"
   text: formatForAgent(annotation),
   resourceType: "annotation",
 }
 ```
 
-검색 선택기로 만든 칩은 `identifier`에 `"¶"`, `url`에 `paseo-annotate://paragraph/<encodedId>`, `subtitle`에 에이전트 제목(있을 때만)을 넣고, `number: null`로 포맷한다.
+검색 선택기로 만든 칩은 `identifier`에 `"¶"`, `url`에 같은 `CHIP_URL`, `subtitle`에 에이전트 제목(있을 때만)을 넣고, `number: null`로 포맷한다.
 
 에이전트로 전달하는 텍스트(`shared/format.ts`)는 앱 언어와 무관하게 고정된 영어 라벨을 사용한다.
 

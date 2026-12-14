@@ -1,14 +1,18 @@
-import { atEdge, chipNumber, estimateTop, nextDirection } from "../jump-plan";
+import { atEdge, chipNumber, estimateTop, isOwnChip, nextDirection, type OwnAttachment } from "../jump-plan";
 import type { Annotation } from "../store";
 import type { HighlightLayer } from "./highlights";
-import { agentIdFor, chatScrollFor, elementOf, findReply, isVisible, PLUGIN_CHIP, ROW_INDEX_ATTRIBUTE, rowIndexOf } from "./host";
+import { agentIdFor, attachmentLabelOf, chatScrollFor, elementOf, findReply, isVisible, PLUGIN_CHIP, ROW_INDEX_ATTRIBUTE, rowIndexOf } from "./host";
 
 /*
  * Clicking a chip, or a quote card of a sent message, scrolls the chat to the
  * quoted passage and flashes it.
  *
- * The chip's own press tries to open its URL; a `paseo-annotate://` URL is
- * ignored by the app, so this listener only adds the scroll. The chat list is
+ * The chip's own press opens its URL. Paseo 0.20.0 and later ask before
+ * opening a custom scheme, so the URL is `about:blank`, which they block, and
+ * this listener also stops the click of this plugin's chips before it reaches
+ * the app (ADR-016). A chip counts as ours only when its composer holds an
+ * attachment of this plugin with the same label; another plugin's chip still
+ * opens. The X beside a chip is left alone. The chat list is
  * virtualized: when the reply is not mounted, the list is scrolled in steps
  * until it renders. The search goes one way to the end, then once the other
  * way. Any input from the user stops it.
@@ -20,6 +24,10 @@ declare const window: any;
 export interface JumpOptions {
   /** The source title in the app language, as it appears in chip labels. */
   sourceTitle(): string;
+  /** The source title in every app language, for chips attached before a language switch. */
+  sourceTitles: readonly string[];
+  /** This plugin's attachments in the agent's composer, or null when unknown. */
+  ownAttachments(agentId: string): readonly OwnAttachment[] | null;
   find(agentId: string, number: number): Annotation | undefined;
   /** The annotation behind a sent message's quote card under `node`, with the card. */
   findSent?(node: any): { annotation: Annotation; card: any } | null;
@@ -55,8 +63,14 @@ export function installJump(options: JumpOptions): () => void {
     // Only the chip body; a remove button nested inside it in a later release must not jump.
     const button = target.closest('button, [role="button"]');
     if (button && button !== chip) return;
-    const number = chipNumber(chip.getAttribute("aria-label") ?? "", options.sourceTitle());
     const agentId = agentIdFor(chip);
+    // Before any early return: a picker chip, or one the store no longer knows,
+    // must not open its URL either. Only this event's propagation stops; other
+    // capture listeners on `document` still run.
+    if (agentId && isOwnChip(attachmentLabelOf(chip), options.sourceTitles, options.ownAttachments(agentId))) {
+      event.stopPropagation();
+    }
+    const number = chipNumber(chip.getAttribute("aria-label") ?? "", options.sourceTitle());
     if (number === null || !agentId) return;
     const annotation = options.find(agentId, number);
     const scroller = chatScrollFor(chip);

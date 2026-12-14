@@ -3,6 +3,8 @@
  * runs under `node --test`.
  */
 
+import { parseSubtitle } from "./preview-plan.ts";
+
 /** The visible rows' list positions. */
 export interface MountedRange {
   min: number;
@@ -51,4 +53,35 @@ export function chipNumber(label: string, sourceTitle: string): number | null {
   if (!match) return null;
   const value = Number(match[1]);
   return Number.isInteger(value) && value > 0 ? value : null;
+}
+
+/** What a chip shows: its title and its subtitle ("Annotation 3", "Annotation ¶"). */
+export interface ChipLabel {
+  title: string;
+  subtitle: string;
+}
+
+/** One of this plugin's attachments in a composer, as far as a chip shows it. */
+export interface OwnAttachment {
+  identifier: string;
+  title: string;
+}
+
+/**
+ * Whether a clicked chip is one of this plugin's, so its press must not reach
+ * the app (which would try to open the chip's URL). True only when the subtitle
+ * has this plugin's form and the composer holds an attachment of this plugin
+ * with the same identifier and title. Anything unknown (no label, no composer,
+ * no such attachment) is false: another plugin's chip must keep opening.
+ */
+export function isOwnChip(
+  label: ChipLabel | null,
+  titles: readonly string[],
+  attachments: readonly OwnAttachment[] | null,
+): boolean {
+  if (!label || !attachments) return false;
+  const parsed = parseSubtitle(label.subtitle, titles);
+  if (!parsed) return false;
+  const title = label.title.trim();
+  return attachments.some((item) => item.identifier === parsed.identifier && item.title.trim() === title);
 }

@@ -1,6 +1,6 @@
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
-import type { reportFocusRpc, searchRpc } from "../shared/contracts";
+import { CHIP_URL, type reportFocusRpc, type searchRpc } from "../shared/contracts";
 import { chipTitle, formatForAgent, plainText } from "../shared/format";
 import { asQuote, paragraphKey, splitParagraphs, withoutPaseoMarkup } from "../shared/paragraphs";
 
@@ -55,7 +55,7 @@ export async function search(
         identifier: PICKER_IDENTIFIER,
         title: chipTitle(plain, 60),
         ...(agent.title ? { subtitle: agent.title } : {}),
-        url: `paseo-annotate://paragraph/${encodeURIComponent(id)}`,
+        url: CHIP_URL,
         text: formatForAgent({ number: null, ...asQuote(paragraph), comment: "" }),
         resourceType: "annotation",
       });

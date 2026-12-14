@@ -34,7 +34,7 @@
 | [ADR-004](adr/ADR-004-attachment-picker-search-and-focus-hint.md) | 첨부 메뉴 검색 선택기와 포커스 정렬 힌트 | 승인됨 | 2026-12-02 |
 | [ADR-005](adr/ADR-005-shared-ui-coordinator-for-multi-host.md) | 다중 호스트 환경을 위한 globalThis 공유 코디네이터 | 대체됨 (ADR-010) | 2026-12-02 |
 | [ADR-006](adr/ADR-006-fixed-english-agent-format.md) | 에이전트 전송 형식의 영어 고정 | 승인됨 | 2026-12-02 |
-| [ADR-007](adr/ADR-007-custom-scheme-for-chip-url.md) | 칩 URL에 커스텀 스킴 사용 | 승인됨 | 2026-12-02 |
+| [ADR-007](adr/ADR-007-custom-scheme-for-chip-url.md) | 칩 URL에 커스텀 스킴 사용 | 대체됨 (ADR-016) | 2026-12-02 |
 | [ADR-008](adr/ADR-008-pnpm-for-development.md) | 개발 패키지 매니저로 pnpm 사용 | 승인됨 | 2026-12-02 |
 | [ADR-009](adr/ADR-009-virtualized-jump-with-ratio-estimate-and-synthetic-wheel.md) | 가상화 채팅 목록에서 비율 추정과 합성 휠 이벤트를 이용한 원문 이동 | 승인됨 | 2026-12-02 |
 | [ADR-010](adr/ADR-010-rebuild-shared-ui-on-bundle-load.md) | 다중 호스트 공유 코디네이터와 리로드 시 새 번들의 UI 재구축 | 승인됨 | 2026-12-02 |
@@ -43,6 +43,7 @@
 | [ADR-013](adr/ADR-013-content-based-context-in-agent-format.md) | 반복·짧은 인용 구분을 위한 내용 기반 문맥의 조건부 전달 | 승인됨 | 2026-12-08 |
 | [ADR-014](adr/ADR-014-sent-history-message-binding.md) | 보낸 메시지 인용 카드 호버 프리뷰를 위한 SentHistory와 messageId 고정 바인딩 | 승인됨 | 2026-12-10 |
 | [ADR-015](adr/ADR-015-attachment-tray-two-row-css-cap.md) | 다수 인용 시 첨부 트레이 2줄 CSS 상한 채택 | 승인됨 | 2026-12-10 |
+| [ADR-016](adr/ADR-016-about-blank-chip-url-and-click-guard.md) | 칩 URL을 `about:blank`로 바꾸고 이 플러그인 칩의 `click` 전파를 차단 | 승인됨 | 2026-12-14 |
 
 ## CIR 목록
 
@@ -53,3 +54,4 @@
 | [CIR-003](cir/CIR-003-badge-hover-and-comment-edit.md) | 번호 배지 호버 효과와 인라인 코멘트 수정 | 2026-12-04 |
 | [CIR-004](cir/CIR-004-quote-disambiguation-context.md) | 반복·짧은 인용을 위한 에이전트 위치 문맥 자동 첨부 | 2026-12-08 |
 | [CIR-005](cir/CIR-005-chip-hover-preview-edit-delete-and-tray-cap.md) | 인용 칩·보낸 카드 호버 프리뷰, 수정 모드 삭제 및 되돌리기, 트레이 2줄 상한 | 2026-12-10 |
+| [CIR-006](cir/CIR-006-chip-click-without-external-protocol-prompt.md) | 인용 칩 클릭 시 외부 프로토콜 허용 창 제거 | 2026-12-14 |
