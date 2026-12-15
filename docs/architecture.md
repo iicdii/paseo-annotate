@@ -23,6 +23,7 @@
 | 크로스 플랫폼 | 클라이언트 엔트리는 iOS와 Android에서도 실행되므로 `tsconfig.json`에 `"DOM"` 라이브러리를 넣지 않고 `isWeb()`로 가드한다. |
 | 다중 호스트 | 연결된 호스트마다 클라이언트 인스턴스가 별도로 실행된다. `composers({ agentId })`는 자기 호스트에 속한 에이전트만 반환한다. |
 | 채팅 목록 | `LegendList` 기반 가상화 목록이며, 화면 밖 메시지는 언마운트되거나 재활용된다. 메시지 행은 `[data-message-id]`와 순번 속성 `data-index`를, 답변 본문은 `[data-testid="assistant-message"]`를 가진다. |
+| 타임라인 변환 플러그인 행 | 타임라인 플러그인이 `type: "plugin"` 항목으로 대체한 행은 `[data-plugin-row="true"]`를 갖고, `data-message-id`는 일반 행과 같은 규칙을 따른다(Paseo 0.21.3 데스크톱 번들에서 확인). 이런 행에는 `assistant-message`가 없을 수 있다. 앱의 `<Markdown>`은 웹에서 최상위가 아니라 내부 블록 묶음에 `[data-paseo-markdown-image-sources]`를 붙인다. 블록 묶음은 스트리밍 청크마다 하나이므로 스트리밍을 쓰지 않는 플러그인 `<Markdown>`에서는 하나이며, 플러그인이 그린 것도 같다. DOM에는 행의 원래 `source.kind`가 드러나지 않는다([ADR-017](adr/ADR-017-timeline-plugin-rows-and-multi-root-anchoring.md)). |
 
 ## 디렉터리 구조
 
@@ -40,7 +41,7 @@ client/
   i18n.ts                defineTranslations 호출
   i18n-resources.ts      9개 언어 UI 번역 리소스
   source.ts              defineAttachmentSource 정의 (번역 PluginMessage 사용)
-  anchor.ts              문맥 기반 재앵커링 순수 함수 (captureAnchor, findAnchor)
+  anchor.ts              문맥 기반 재앵커링 순수 함수 (captureAnchor, findAnchor, 단계 비교용 matchAnchor·findBestAnchor)
   context.ts             반복·짧은 인용의 섹션 경로·주변 문맥·출현 순번 계산 순수 함수
   edit-plan.ts           코멘트 수정 판정, 제출 버튼 톤, 꼬리 칩 재추가·복원 계획, 재추가 칩 URL 정규화 순수 함수
   jump-plan.ts           가상화 목록 스크롤 방향, 비율 추정, 칩 번호 파싱, 이 플러그인 칩 판정(클릭 전파 차단 대상) 순수 함수
@@ -50,7 +51,7 @@ client/
   store.ts               AnnotationStore(단조 증가 번호, update, reconcile), AnnotationCache, SentHistory(localStorage)
   runtime.ts             호스트별 인스턴스 등록, globalThis 공유 코디네이터, 칩 추가·수정·삭제·복원·동기화, 보낸 메시지 바인딩, 포커스 보고
   dom/
-    host.ts              Paseo 앱 DOM 셀렉터 계약(트레이·보낸 카드·오버레이 레이어·블록·헤딩 판별 포함), 호스트 마크다운 복사, 테마 팔레트 추출
+    host.ts              Paseo 앱 DOM 셀렉터 계약(행별 답변 본문 루트 목록·트레이·보낸 카드·오버레이 레이어·블록·헤딩 판별 포함), 호스트 마크다운 복사, 테마 팔레트 추출
     text.ts              TreeWalker 텍스트 인덱싱, 오프셋 계산, Range 복원, 캡처 시점 블록 그룹핑
     selection.ts         선택 감지, 선택 막대, 코멘트 추가·수정 카드(삭제 버튼·단축키 포함, shadow root + slotted textarea)
     highlights.ts        CSS Custom Highlight, 인터랙티브 번호 배지 오버레이, 모달·팝오버 가림 감지, 재앵커링 루프, 원문 강조
@@ -90,7 +91,7 @@ interface Annotation {
   number: number;       // 에이전트별 단조 증가 번호 (칩이 0개면 1부터 다시 시작)
   messageId: string;    // [data-message-id]
   rowIndex: number | null; // 캡처 시점 행 순번(data-index), 없으면 null
-  quote: string;        // 에이전트 전송용 원문 (hostMarkdown 우선, 실패 시 평문)
+  quote: string;        // 에이전트 전송용 원문 (hostMarkdown 우선, 실패 시 selection.toString() 평문)
   code: { language: string | null } | null;
   context?: QuoteContext | null; // 반복·짧은 인용 시 에이전트 구분용 위치 문맥
   comment: string;      // 선택 사항 (빈 문자열 허용)
@@ -143,9 +144,13 @@ Comment:
 
 ### 인용 추가
 
-1. `selectionchange`, `pointerup`, `keyup`에서 선택 범위의 시작과 끝이 같은 `[data-message-id]` 안의 `[data-testid="assistant-message"]`에 속하는지 확인한다.
+1. `selectionchange`, `pointerup`, `keyup`에서 선택 범위의 시작과 끝이 같은 답변 본문 루트에 속하는지 확인한다. 본문 루트 목록은 행마다 `replyRootsIn`(`client/dom/host.ts`)이 만든다.
+   - 행에 직접 속한(가장 가까운 `[data-message-id]`가 그 행인) `[data-testid="assistant-message"]`가 있으면 그중 보이는 것만 본문이다. 모두 숨겨져 있어도 아래 폴백으로 넘어가지 않는다.
+   - 그런 `assistant-message`가 없고 행이 `[data-plugin-row="true"]`이면, 행에 직접 속한 보이는 `[data-paseo-markdown-image-sources]` 중 사용자 메시지, `button`·`[role="button"]`, `[data-paseo-markdown-ignore="true"]` 안에 있지 않은 것이 본문이다.
+   - 다른 후보 안에 들어 있는 후보는 빼고 문서 순서를 유지한다. `data-plugin-row`가 없는 행(도구 호출 행 등)은 `assistant-message`가 없으면 본문이 없다.
+   - 에이전트 전송용 `quote`는 Paseo 복사 핸들러의 Markdown(`hostMarkdown`)을 먼저 쓰고, 핸들러가 없는 플러그인 행에서는 `selection.toString()`으로 폴백해 줄바꿈을 보존한다. 재앵커링 확인용 `rangeText`는 `range.toString()`이다.
 2. 활성 에이전트 탭(`workspace-tab-agent_<id>`)에서 `agentId`를 읽고, `globalThis` 공유 코디네이터가 등록된 호스트 인스턴스 중 `client.composers({ agentId }).length > 0`인 소유 인스턴스를 찾는다. 소유 인스턴스가 없으면 막대를 띄우지 않는다.
-3. 선택 범위 위에 shadow root 선택 막대("채팅에 추가", "복사")를 띄운다. 색상은 선택 대상 요소의 `getComputedStyle`에서 추출해 다크 테마와 라이트 테마를 자동으로 따른다.
+3. 선택 범위 위에 shadow root 선택 막대("채팅에 추가", "복사")를 띄운다. 색상은 선택 대상 요소가 속한 본문 루트의 산문 블록(`paletteAnchorOf`)에서 `getComputedStyle`로 추출해 다크 테마와 라이트 테마를 자동으로 따른다.
 4. "채팅에 추가"를 누르면 코멘트 카드가 열리고, 선택 범위는 임시 하이라이트(`paseo-annotate-0-draft`)로 표시된다. 코멘트 입력란은 light DOM `<textarea>`를 shadow 트리에 slot으로 넣어 Paseo 전역 단축키(Esc의 에이전트 중단, Space의 음성 토글)가 입력을 가로채지 않게 한다.
 5. `Enter`로 제출하면(IME 조합 중이거나 `keyCode === 229`이면 무시, `Shift+Enter`는 줄바꿈, `Esc`는 취소) 소유 인스턴스가 `composer.addAttachment`를 호출하고 `store`와 `cache`에 저장한다. 모든 동적 텍스트는 `textContent`와 `setAttribute`로만 주입한다.
 
@@ -190,7 +195,7 @@ Comment:
 - 번호 배지는 `document.body` 아래의 `position: fixed` shadow root 오버레이에 `<button type="button" tabindex="-1">`로 그린다. 오버레이는 `pointer-events: none`을 유지하고 배지만 `pointer-events: auto`를 가지며, 본문 텍스트 드래그 중에는 `data-dragging` 속성으로 배지 포인터 이벤트를 일시 해제한다. 위치는 Range 마지막 비어 있지 않은 rect의 끝(LTR은 오른쪽, RTL은 왼쪽)이며, 같은 끝에 겹치는 배지는 옆으로 밀어 배치한다.
 - 모든 플러그인 오버레이의 `z-index`는 Paseo 일반 채팅(`0..50`) 위, React Native Web `<Modal>`(`9999` — 첨부 이미지 라이트박스, 명령 팔레트, 설정 모달 등) 아래로 맞춘다(배지 `60`, 선택 막대 `5000`, 토스트 `5050`, 프리뷰 `5100`).
 - 배지가 해당 채팅 스크롤 컨테이너(`[data-testid="agent-chat-scroll"]`)의 경계 밖으로 나가거나 비활성 탭(`display: none`)에 있거나, `#overlay-root`(`z-index: 1`)의 팝오버·다이얼로그 등에 가려지면 숨긴다. 가림 판정(`client/occlusion-plan.ts`)은 `document.elementsFromPoint` 스택을 위에서 아래로 훑으며 플러그인 자체 레이어를 건너뛰고, 채팅 스크롤 내부(`inChat`)나 그 조상(`behindChat`)에 먼저 닿으면 가려지지 않은 것으로 즉시 종료하며, 그보다 위에 있는 외부 오버레이 요소만 투명 backdrop 여부(`passThrough`)를 확인해 실제 그려진 오버레이가 있을 때만 배지를 숨긴다.
-- 기존 Range가 DOM에 연결되어 있고 `range.toString() === annotation.rangeText`이면 재탐색을 생략한다. 무효해졌으면 `findReply(messageId, agentId)`로 행을 찾고 `findAnchor`의 4단계 폴백(`prefix+anchor+suffix`, `prefix+anchor`, `anchor+suffix`, `anchor`)으로 Range를 복원한다.
+- 기존 Range가 DOM에 연결되어 있고 `range.toString() === annotation.rangeText`이면 재탐색을 생략한다. 무효해졌으면 `findReplies(messageId, agentId)`로 그 행의 본문 루트를 모두 모은 뒤, 루트마다 `findAnchor`와 같은 4단계 폴백(`prefix+anchor+suffix`, `prefix+anchor`, `anchor+suffix`, `anchor`)으로 매칭하고 `findBestAnchor`로 가장 엄격한 단계의 루트를(같으면 앞선 루트를) 골라 Range를 복원한다. `prefix`와 `suffix`가 모두 비면 단독 매칭으로 분류한다. 단독 매칭 Range는 캐시하지 않아, 원래 본문이 다시 마운트되면 더 엄격한 매칭으로 바뀐다. 답변이 진행 중일 때 단 인용은 완료 후 행이 플러그인 행으로 바뀌어도 같은 `data-message-id`로 다시 찾는다.
 - `MutationObserver`, `scroll`, `resize`, 1초 갱신 타이머는 표시할 인용이나 작성 중인 draft가 있을 때만 동작하고, 모두 사라지면 즉시 해제한다. 속성 변경은 채팅 스크롤 내부의 `style`과 오버레이 레이어(`isOverlayLayer`: `#overlay-root`, `[aria-modal="true"]`, `#root` 밖 포털)의 `style`/`class`만 갱신을 예약한다.
 
 ### 첨부 메뉴 검색 선택기

@@ -611,12 +611,13 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
 
 /**
  * The live selection as a capture, or null unless it is non-empty, sits inside
- * one assistant reply, and the reply's chat belongs to a host this plugin runs on.
+ * one reply body, and the reply's chat belongs to a host this plugin runs on.
  */
 function readSelection(ignore: any, callbacks: SelectionCallbacks): Pending | null {
   const selection = window.getSelection();
   if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return null;
-  const preview = String(selection.toString()).trim();
+  const selectionText = String(selection.toString());
+  const preview = selectionText.trim();
   if (!preview) return null;
 
   const range = selection.getRangeAt(0);
@@ -646,7 +647,9 @@ function readSelection(ignore: any, callbacks: SelectionCallbacks): Pending | nu
       agentId,
       messageId: reply.messageId,
       rowIndex: rowIndexOf(reply.row),
-      quote: hostMarkdown(start) ?? rangeText,
+      // Without the host's copy handler (a plugin row with no `assistant-message`),
+      // the selection's own text keeps line breaks that the joined text nodes lose.
+      quote: hostMarkdown(start) ?? selectionText,
       code: codeOf(range),
       context,
       anchor: captureAnchor(index.text, from, to),

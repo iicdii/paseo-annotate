@@ -3,7 +3,9 @@
  * for chat text selection, so these selectors are the contract; when a Paseo
  * release renames one, this file is the place to fix.
  *
- * Checked against Paseo 0.18.2 (desktop, Electron 44).
+ * Checked against Paseo 0.18.2 (desktop, Electron 44). The plugin row and
+ * Markdown root selectors were checked against Paseo 0.21.3 (desktop); where
+ * they are absent, only `assistant-message` bodies count, as before.
  *
  * `hostMarkdown`, `nearestUnique` and the palette come from paseo-quote by
  * Chechulin Serhii (MIT), https://github.com/keefeere/paseo-quote.
@@ -28,6 +30,19 @@ export const MESSAGE_ROW = "[data-message-id]";
 export const MESSAGE_ID_ATTRIBUTE = "data-message-id";
 /** The rendered Markdown of an assistant reply, inside a row. */
 export const ASSISTANT_MESSAGE = '[data-testid="assistant-message"]';
+/**
+ * A row a timeline plugin drew in place of the default renderer (`kind:
+ * "plugin"`). Its reply text may come without `assistant-message`.
+ */
+const PLUGIN_ROW = '[data-plugin-row="true"]';
+/**
+ * A block group inside a `<Markdown>` the app renders, plugin ones included
+ * (web only): one per streamed chunk, so one for a plugin's non-streaming
+ * `<Markdown>`. Part of the host's copy serialization.
+ */
+const PLUGIN_MARKDOWN = "[data-paseo-markdown-image-sources]";
+/** Content the host's copy handler skips. */
+const MARKDOWN_IGNORE = '[data-paseo-markdown-ignore="true"]';
 /** A split-view pane; its tab row names the agent whose chat it shows. */
 const PANE = '[data-testid^="workspace-pane-"]';
 const ACTIVE_AGENT_TAB = '[data-testid^="workspace-tab-agent_"][aria-selected="true"]';
@@ -80,25 +95,56 @@ export function isVisible(element: any): boolean {
   return Boolean(element) && element.getClientRects().length > 0;
 }
 
-/** The reply a node belongs to: its row and the rendered Markdown inside it. */
+/**
+ * The reply bodies of one chat row, in document order. A row that marks its
+ * bodies as `assistant-message` (a plain reply, or a plugin row that marks each
+ * part) is taken at its word, so a widget's own Markdown stays out, even when
+ * the marked parts are collapsed. A plugin row without those marks offers its rendered Markdown, minus sent user
+ * messages, controls, ignored content, hidden parts, and Markdown nested inside
+ * another body. Content of another row nested in this one never counts.
+ */
+function replyRootsIn(row: any): any[] {
+  if (!row) return [];
+  const own = (element: any) => element.closest(MESSAGE_ROW) === row;
+  // Marked bodies win even when all of them are collapsed, so a hidden part
+  // never hands the row over to a widget's Markdown.
+  const marked = (Array.from(row.querySelectorAll(ASSISTANT_MESSAGE)) as any[]).filter(own);
+  let candidates = marked.filter(isVisible);
+  if (marked.length === 0 && row.matches(PLUGIN_ROW)) {
+    candidates = (Array.from(row.querySelectorAll(PLUGIN_MARKDOWN)) as any[]).filter(
+      (element) =>
+        own(element) &&
+        isVisible(element) &&
+        !element.closest(USER_MESSAGE) &&
+        !element.closest(BUTTON) &&
+        !element.closest(MARKDOWN_IGNORE),
+    );
+  }
+  return candidates.filter((element) => !candidates.some((other) => other !== element && other.contains(element)));
+}
+
+/** The reply a node belongs to: its row and the reply body holding it. */
 export function replyOf(node: any): { row: any; root: any; messageId: string } | null {
   const element = elementOf(node);
   const row = element?.closest(MESSAGE_ROW);
-  const root = element?.closest(ASSISTANT_MESSAGE);
-  if (!row || !root || !row.contains(root)) return null;
-  const messageId = row.getAttribute(MESSAGE_ID_ATTRIBUTE);
-  return messageId ? { row, root, messageId } : null;
+  const messageId = row?.getAttribute(MESSAGE_ID_ATTRIBUTE);
+  if (!row || !messageId) return null;
+  const root = replyRootsIn(row).find((candidate) => candidate.contains(element));
+  return root ? { row, root, messageId } : null;
 }
 
-/** The visible rendered reply with this row id in this agent's chat, if it is mounted. */
-export function findReply(messageId: string, agentId: string): { row: any; root: any } | null {
+/**
+ * Every visible reply body with this row id in this agent's chat, in document
+ * order. Empty when the row is not mounted.
+ */
+export function findReplies(messageId: string, agentId: string): Array<{ row: any; root: any }> {
   const rows = document.querySelectorAll(`[${MESSAGE_ID_ATTRIBUTE}="${window.CSS.escape(messageId)}"]`);
+  const replies: Array<{ row: any; root: any }> = [];
   for (const row of Array.from(rows) as any[]) {
     if (!isVisible(row) || agentIdFor(row) !== agentId) continue;
-    const root = row.querySelector(ASSISTANT_MESSAGE);
-    if (root) return { row, root };
+    for (const root of replyRootsIn(row)) replies.push({ row, root });
   }
-  return null;
+  return replies;
 }
 
 /** The row's list position, or null when the list does not expose one. */
@@ -341,7 +387,7 @@ function luminance([r, g, b]: Rgba): number {
 export function paletteAnchorOf(node: any): any {
   const element = elementOf(node);
   if (!element) return node;
-  const reply = element.closest(ASSISTANT_MESSAGE);
+  const reply = replyOf(element)?.root;
   if (reply) {
     const block = blockOf(element, reply);
     if (block && !isCodeBlock(block) && !block.closest(CODE_BLOCK)) return block;

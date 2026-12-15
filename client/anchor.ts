@@ -25,6 +25,17 @@ export function captureAnchor(text: string, start: number, end: number): Anchor 
 }
 
 /**
+ * How strictly a match held on to its context: 0 matched prefix and suffix,
+ * 1 the prefix only, 2 the suffix only, 3 the bare text. Lower is stricter.
+ */
+export type AnchorTier = 0 | 1 | 2 | 3;
+
+export interface AnchorMatch {
+  offset: number;
+  tier: AnchorTier;
+}
+
+/**
  * The start offset of the anchor in `text`, or -1.
  *
  * Tries the strictest context first. While an answer streams, the text after a
@@ -32,20 +43,44 @@ export function captureAnchor(text: string, start: number, end: number): Anchor 
  * suffix-only. The last resort is the bare text closest to the old offset.
  */
 export function findAnchor(text: string, anchor: Anchor): number {
+  return matchAnchor(text, anchor)?.offset ?? -1;
+}
+
+/**
+ * `findAnchor` with the tier of the match, so matches in different texts can be
+ * compared. The tier names the context that actually matched: an empty prefix
+ * or suffix adds nothing, so a match with neither counts as bare.
+ */
+export function matchAnchor(text: string, anchor: Anchor): AnchorMatch | null {
   const { anchorText, prefix, suffix, startOffset } = anchor;
-  if (!anchorText) return -1;
+  if (!anchorText) return null;
 
   const both = closest(text, prefix + anchorText + suffix, startOffset - prefix.length);
-  if (both >= 0) return both + prefix.length;
+  if (both >= 0) return { offset: both + prefix.length, tier: prefix ? (suffix ? 0 : 1) : suffix ? 2 : 3 };
   if (prefix) {
     const before = closest(text, prefix + anchorText, startOffset - prefix.length);
-    if (before >= 0) return before + prefix.length;
+    if (before >= 0) return { offset: before + prefix.length, tier: 1 };
   }
   if (suffix) {
     const after = closest(text, anchorText + suffix, startOffset);
-    if (after >= 0) return after;
+    if (after >= 0) return { offset: after, tier: 2 };
   }
-  return closest(text, anchorText, startOffset);
+  const bare = closest(text, anchorText, startOffset);
+  return bare >= 0 ? { offset: bare, tier: 3 } : null;
+}
+
+/**
+ * The best match across several texts in document order (the bodies of one
+ * reply that a plugin split up): the strictest tier wins, and a tie goes to the
+ * earlier text. With one text this is `matchAnchor`.
+ */
+export function findBestAnchor(texts: readonly string[], anchor: Anchor): (AnchorMatch & { index: number }) | null {
+  let best: (AnchorMatch & { index: number }) | null = null;
+  for (let index = 0; index < texts.length && best?.tier !== 0; index += 1) {
+    const match = matchAnchor(texts[index]!, anchor);
+    if (match && (!best || match.tier < best.tier)) best = { ...match, index };
+  }
+  return best;
 }
 
 function closest(text: string, needle: string, near: number): number {

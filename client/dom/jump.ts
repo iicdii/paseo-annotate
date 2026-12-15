@@ -1,7 +1,7 @@
 import { atEdge, chipNumber, estimateTop, isOwnChip, nextDirection, type OwnAttachment } from "../jump-plan";
 import type { Annotation } from "../store";
 import type { HighlightLayer } from "./highlights";
-import { agentIdFor, attachmentLabelOf, chatScrollFor, elementOf, findReply, isVisible, PLUGIN_CHIP, ROW_INDEX_ATTRIBUTE, rowIndexOf } from "./host";
+import { agentIdFor, attachmentLabelOf, chatScrollFor, elementOf, findReplies, isVisible, PLUGIN_CHIP, ROW_INDEX_ATTRIBUTE, rowIndexOf } from "./host";
 
 /*
  * Clicking a chip, or a quote card of a sent message, scrolls the chat to the
@@ -120,7 +120,7 @@ export function installJump(options: JumpOptions): () => void {
     let share = STEP_SHARE;
     let pushedBack = 0;
     for (let step = 0; step < MAX_STEPS && live(); step += 1) {
-      const range = findReply(annotation.messageId, annotation.agentId) ? options.highlights.rangeFor(annotation) : null;
+      const range = findReplies(annotation.messageId, annotation.agentId).length > 0 ? options.highlights.rangeFor(annotation) : null;
       if (range) {
         centre(scroller, range);
         await scrollEnd(scroller, live);

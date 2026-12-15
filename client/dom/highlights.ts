@@ -1,7 +1,7 @@
-import { findAnchor } from "../anchor";
+import { findBestAnchor } from "../anchor";
 import { coveredAt, paintsNothing, probePoint, type Box } from "../occlusion-plan";
 import type { Annotation, AnnotationStore } from "../store";
-import { CHAT_SCROLL, findReply, isOverlayLayer, isVisible } from "./host";
+import { CHAT_SCROLL, findReplies, isOverlayLayer, isVisible } from "./host";
 import { indexText, rangeAt } from "./text";
 
 /*
@@ -180,13 +180,14 @@ export function installHighlights(
     const cached = ranges.get(annotation.id);
     if (cached && stillValid(annotation, cached)) return cached;
     ranges.delete(annotation.id);
-    const reply = findReply(annotation.messageId, annotation.agentId);
-    if (!reply) return null;
-    const index = indexText(reply.root);
-    const start = findAnchor(index.text, annotation.anchor);
-    if (start < 0) return null;
-    const range = rangeAt(index, start, start + annotation.anchor.anchorText.length);
-    if (range) ranges.set(annotation.id, range);
+    // A plugin may split one reply into several bodies: the strictest match wins.
+    const indexes = findReplies(annotation.messageId, annotation.agentId).map((reply) => indexText(reply.root));
+    const match = findBestAnchor(indexes.map((index) => index.text), annotation.anchor);
+    if (!match) return null;
+    const range = rangeAt(indexes[match.index]!, match.offset, match.offset + annotation.anchor.anchorText.length);
+    // A bare match may be a stand-in while the body it came from is unmounted:
+    // leave it uncached so a stricter match takes over once that body is back.
+    if (range && match.tier < 3) ranges.set(annotation.id, range);
     return range;
   };
 

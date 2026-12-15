@@ -44,6 +44,7 @@
 | [ADR-014](adr/ADR-014-sent-history-message-binding.md) | 보낸 메시지 인용 카드 호버 프리뷰를 위한 SentHistory와 messageId 고정 바인딩 | 승인됨 | 2026-12-10 |
 | [ADR-015](adr/ADR-015-attachment-tray-two-row-css-cap.md) | 다수 인용 시 첨부 트레이 2줄 CSS 상한 채택 | 승인됨 | 2026-12-10 |
 | [ADR-016](adr/ADR-016-about-blank-chip-url-and-click-guard.md) | 칩 URL을 `about:blank`로 바꾸고 이 플러그인 칩의 `click` 전파를 차단 | 승인됨 | 2026-12-14 |
+| [ADR-017](adr/ADR-017-timeline-plugin-rows-and-multi-root-anchoring.md) | 타임라인 변환 플러그인 행의 답변 본문 인식과 복수 루트 재앵커링 | 승인됨 | 2026-12-15 |
 
 ## CIR 목록
 
@@ -55,3 +56,4 @@
 | [CIR-004](cir/CIR-004-quote-disambiguation-context.md) | 반복·짧은 인용을 위한 에이전트 위치 문맥 자동 첨부 | 2026-12-08 |
 | [CIR-005](cir/CIR-005-chip-hover-preview-edit-delete-and-tray-cap.md) | 인용 칩·보낸 카드 호버 프리뷰, 수정 모드 삭제 및 되돌리기, 트레이 2줄 상한 | 2026-12-10 |
 | [CIR-006](cir/CIR-006-chip-click-without-external-protocol-prompt.md) | 인용 칩 클릭 시 외부 프로토콜 허용 창 제거 | 2026-12-14 |
+| [CIR-007](cir/CIR-007-timeline-plugin-row-quotes.md) | 타임라인 변환 플러그인이 대체한 답변의 인용 지원 | 2026-12-15 |
