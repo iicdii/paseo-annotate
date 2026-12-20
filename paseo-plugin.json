@@ -5,7 +5,8 @@
     "assets/screenshots/en-2-comment.png",
     "assets/screenshots/en-3-chips.png",
     "assets/screenshots/en-4-preview.png",
-    "assets/screenshots/en-5-edit.png"
+    "assets/screenshots/en-5-edit.png",
+    "assets/screenshots/en-6-list.png"
   ],
   "requirements": {
     "paseo": ">=0.22.0"

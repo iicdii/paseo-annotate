@@ -24,24 +24,26 @@
       <sub>2. 선택 사항인 코멘트 입력</sub>
     </td>
     <td align="center" width="33%">
-      <img src="assets/screenshots/ko-3-chips.png" alt="답변 본문에 하이라이트와 1, 2, 3 번호 배지가 표시되고 입력창 위에 칩 3개가 붙은 화면" width="100%" />
+      <img src="assets/screenshots/ko-3-chips.png" alt="답변 본문에 하이라이트와 1, 2 번호 배지가 표시되고 입력창에 컴팩트 칩 2개와 인용 2 알약이 붙은 화면" width="100%" />
       <br />
       <sub>3. 본문 하이라이트, 배지, 입력창 칩</sub>
     </td>
   </tr>
-</table>
-
-<table>
   <tr>
-    <td align="center" width="50%">
+    <td align="center" width="33%">
       <img src="assets/screenshots/ko-4-preview.png" alt="인용 1 칩 위에 마우스를 올려 원문 전체와 코멘트가 담긴 프리뷰 카드가 열린 화면" width="100%" />
       <br />
       <sub>4. 칩 호버로 원문 전체와 코멘트 미리보기</sub>
     </td>
-    <td align="center" width="50%">
-      <img src="assets/screenshots/ko-5-edit.png" alt="2번 배지를 클릭해 코멘트 입력란, 삭제 버튼, 저장 버튼이 있는 컴팩트 수정 창이 열린 화면" width="100%" />
+    <td align="center" width="33%">
+      <img src="assets/screenshots/ko-5-edit.png" alt="2번 배지를 클릭해 코멘트 입력란, 삭제 버튼, 저장 버튼이 있는 컴팩트 수정 창이 열리고 입력창에 요약 버튼과 인용 3 알약이 표시된 화면" width="100%" />
       <br />
       <sub>5. 배지 클릭으로 코멘트 수정 및 바로 삭제</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="assets/screenshots/ko-6-list.png" alt="입력창 위 인용 3 알약을 눌러 세 인용의 원문, 코멘트, 원문 이동 및 삭제 버튼이 담긴 목록 팝오버가 열린 화면" width="100%" />
+      <br />
+      <sub>6. 인용 N 알약으로 목록에서 확인·수정·원문 이동</sub>
     </td>
   </tr>
 </table>

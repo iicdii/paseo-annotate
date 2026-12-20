@@ -24,24 +24,26 @@ See [OVERVIEW.md](OVERVIEW.md) for what it does, what the agent receives, and th
       <sub>2. Add an optional comment</sub>
     </td>
     <td align="center" width="33%">
-      <img src="assets/screenshots/en-3-chips.png" alt="Three highlighted passages with number badges 1, 2, and 3 matching three chips above the message box" width="100%" />
+      <img src="assets/screenshots/en-3-chips.png" alt="Two highlighted passages with number badges 1 and 2 matching compact chips and the Annotation 2 pill above the message box" width="100%" />
       <br />
       <sub>3. Highlights, badges, and chips</sub>
     </td>
   </tr>
-</table>
-
-<table>
   <tr>
-    <td align="center" width="50%">
+    <td align="center" width="33%">
       <img src="assets/screenshots/en-4-preview.png" alt="Hover preview card open above Annotation 1 showing the full quoted passage and comment" width="100%" />
       <br />
       <sub>4. Hover any chip to preview the full quote and comment</sub>
     </td>
-    <td align="center" width="50%">
-      <img src="assets/screenshots/en-5-edit.png" alt="Compact inline edit pill open above badge 2 with the comment input, delete button, and save button" width="100%" />
+    <td align="center" width="33%">
+      <img src="assets/screenshots/en-5-edit.png" alt="Compact inline edit pill open above badge 2 with the comment input, delete button, save button, collapsed summary, and Annotation 3 pill" width="100%" />
       <br />
       <sub>5. Click a badge to edit or delete in place</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="assets/screenshots/en-6-list.png" alt="Annotation 3 popover open above the message box listing all three quotes with comments, jump buttons, and delete buttons" width="100%" />
+      <br />
+      <sub>6. Open Annotation N to review, edit, or jump in one list</sub>
     </td>
   </tr>
 </table>
