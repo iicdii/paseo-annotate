@@ -1,7 +1,12 @@
-import { atEdge, chipNumber, estimateTop, isOwnChip, nextDirection, type OwnAttachment } from "../jump-plan";
+import { identifierNumber } from "../preview-plan";
+import { atEdge, chipSource, estimateTop, isOwnChip, nextDirection, type OwnAttachment } from "../jump-plan";
 import type { Annotation } from "../store";
 import type { HighlightLayer } from "./highlights";
-import { agentIdFor, attachmentLabelOf, chatScrollFor, elementOf, findReplies, isVisible, PLUGIN_CHIP, ROW_INDEX_ATTRIBUTE, rowIndexOf } from "./host";
+import {
+  agentIdFor, attachmentLabelOf, chatScrollFor, elementOf, findReplies, indexedRows,
+  isPluginChipRemove, isVisible, pluginChipBodyOf, pluginChipOf, pluginChipOpenLabel,
+  rowIndexOf, scrollForAgent,
+} from "./host";
 
 /*
  * Clicking a chip, or a quote card of a sent message, scrolls the chat to the
@@ -22,8 +27,6 @@ declare const document: any;
 declare const window: any;
 
 export interface JumpOptions {
-  /** The source title in the app language, as it appears in chip labels. */
-  sourceTitle(): string;
   /** The source title in every app language, for chips attached before a language switch. */
   sourceTitles: readonly string[];
   /** This plugin's attachments in the agent's composer, or null when unknown. */
@@ -43,42 +46,63 @@ const SETTLE_MS = 70;
 const SMOOTH_SCROLL_LIMIT_MS = 900;
 const USER_INPUT = ["wheel", "pointerdown", "touchstart", "keydown"] as const;
 
-export function installJump(options: JumpOptions): () => void {
+export function installJump(options: JumpOptions) {
   let generation = 0;
-  let jumping = false;
+  let wake: (() => void) | null = null;
+
+  // At most one jump can be live. Release the pending frame and settle timer
+  // even if the tab is hidden and animation frames have stopped.
+  const frame = (delay = 0) => new Promise<void>((resolve) => {
+    let timer = 0;
+    const finish = () => {
+      wake = null;
+      resolve();
+    };
+    const id = window.requestAnimationFrame(() => {
+      if (delay) timer = window.setTimeout(finish, delay);
+      else finish();
+    });
+    wake = () => {
+      window.cancelAnimationFrame(id);
+      window.clearTimeout(timer);
+      finish();
+    };
+  });
+
+  const stop = () => {
+    generation += 1;
+    wake?.();
+    for (const type of USER_INPUT) window.removeEventListener(type, cancel, true);
+  };
 
   const cancel = (event: any) => {
     // Our own nudge below is not the user taking over.
-    if (!event.isTrusted) return;
-    if (jumping) generation += 1;
+    if (event.isTrusted) stop();
   };
 
   const onClick = (event: any) => {
     const target = elementOf(event.target);
-    const chip = target?.closest(PLUGIN_CHIP);
+    const chip = pluginChipOf(target);
     if (!chip) {
-      onSentClick(target);
+      onSentClick(target, event);
       return;
     }
-    // Only the chip body; a remove button nested inside it in a later release must not jump.
-    const button = target.closest('button, [role="button"]');
-    if (button && button !== chip) return;
+    if (isPluginChipRemove(target) || !pluginChipBodyOf(chip)?.contains(target)) return;
     const agentId = agentIdFor(chip);
-    // Before any early return: a picker chip, or one the store no longer knows,
-    // must not open its URL either. Only this event's propagation stops; other
-    // capture listeners on `document` still run.
-    if (agentId && isOwnChip(attachmentLabelOf(chip), options.sourceTitles, options.ownAttachments(agentId))) {
-      event.stopPropagation();
-    }
-    const number = chipNumber(chip.getAttribute("aria-label") ?? "", options.sourceTitle());
-    if (number === null || !agentId) return;
+    const text = attachmentLabelOf(chip);
+    if (!agentId || !text) return;
+    const label = { ...text, openLabel: pluginChipOpenLabel(chip) };
+    if (!isOwnChip(label, options.sourceTitles, options.ownAttachments(agentId))) return;
+    event.stopPropagation();
+    const number = identifierNumber(chipSource(label, options.sourceTitles)?.identifier ?? "");
+    if (number === null) return;
     const annotation = options.find(agentId, number);
     const scroller = chatScrollFor(chip);
     if (!annotation || !scroller) return;
     void run(annotation, scroller);
   };
 
-  const onSentClick = (target: any) => {
+  const onSentClick = (target: any, event: any) => {
     if (!target || !options.findSent) return;
     // A drag that selected text in the message is not a click on the card.
     const selection = window.getSelection?.();
@@ -86,19 +110,19 @@ export function installJump(options: JumpOptions): () => void {
     const sent = options.findSent(target);
     const scroller = sent ? chatScrollFor(sent.card) : null;
     if (!sent || !scroller) return;
+    event.stopPropagation();
     void run(sent.annotation, scroller);
   };
 
   const run = async (annotation: Annotation, scroller: any) => {
-    const mine = ++generation;
-    jumping = true;
+    stop();
+    const mine = generation;
     // This click's own pointerdown already passed; anything after it is the user taking over.
     for (const type of USER_INPUT) window.addEventListener(type, cancel, true);
     try {
       await jump(annotation, scroller, () => mine === generation && scroller.isConnected && isVisible(scroller));
     } finally {
-      for (const type of USER_INPUT) window.removeEventListener(type, cancel, true);
-      if (mine === generation) jumping = false;
+      if (mine === generation) stop();
     }
   };
 
@@ -111,7 +135,7 @@ export function installJump(options: JumpOptions): () => void {
       unpin(scroller);
       const before = mountedRange(scroller);
       scroller.scrollTop = estimate;
-      await rowsRendered(scroller, before, live);
+      await rowsRendered(scroller, before, live, frame);
     };
     await land();
     let sweep: -1 | 1 = -1;
@@ -123,7 +147,7 @@ export function installJump(options: JumpOptions): () => void {
       const range = findReplies(annotation.messageId, annotation.agentId).length > 0 ? options.highlights.rangeFor(annotation) : null;
       if (range) {
         centre(scroller, range);
-        await scrollEnd(scroller, live);
+        await scrollEnd(scroller, live, frame);
         if (live()) options.highlights.flash(annotation);
         return;
       }
@@ -141,7 +165,7 @@ export function installJump(options: JumpOptions): () => void {
       const rows = mountedRange(scroller);
       unpin(scroller);
       scroller.scrollTop = before + direction * scroller.clientHeight * share;
-      await rowsRendered(scroller, rows, live);
+      await rowsRendered(scroller, rows, live, frame);
       if (!live()) return;
       // The app moved it back, e.g. to stay at the bottom while a reply streams. Land again a few times.
       if ((scroller.scrollTop - before) * direction < 1 && !atEdge(scroller.scrollTop, scroller.scrollHeight, scroller.clientHeight, direction)) {
@@ -153,10 +177,15 @@ export function installJump(options: JumpOptions): () => void {
   };
 
   document.addEventListener("click", onClick, true);
-  return () => {
-    generation += 1;
+  return Object.assign(() => {
+    stop();
     document.removeEventListener("click", onClick, true);
-  };
+  }, {
+    show(annotation: Annotation) {
+      const chat = scrollForAgent(annotation.agentId);
+      if (chat) void run(annotation, chat);
+    },
+  });
 }
 
 declare const WheelEvent: any;
@@ -179,7 +208,7 @@ function centre(scroller: any, range: any): void {
 }
 
 /** Resolves when a smooth scroll has stopped moving, or after a limit. */
-async function scrollEnd(scroller: any, live: () => boolean): Promise<void> {
+async function scrollEnd(scroller: any, live: () => boolean, frame: Frame): Promise<void> {
   const started = Date.now();
   let last = Number.NaN;
   let still = 0;
@@ -195,7 +224,7 @@ async function scrollEnd(scroller: any, live: () => boolean): Promise<void> {
 function mountedRange(scroller: any): { min: number; max: number } | null {
   let min = Infinity;
   let max = -Infinity;
-  for (const row of Array.from(scroller.querySelectorAll(`[${ROW_INDEX_ATTRIBUTE}]`)) as any[]) {
+  for (const row of indexedRows(scroller)) {
     const index = rowIndexOf(row);
     if (index === null) continue;
     min = Math.min(min, index);
@@ -205,9 +234,9 @@ function mountedRange(scroller: any): { min: number; max: number } | null {
 }
 
 /** Resolves once the virtualized list shows different rows than `before`, or after a limit. */
-async function rowsRendered(scroller: any, before: MountedRangeLike, live: () => boolean): Promise<void> {
+async function rowsRendered(scroller: any, before: MountedRangeLike, live: () => boolean, frame: Frame): Promise<void> {
   const started = Date.now();
-  await settle();
+  await frame(SETTLE_MS);
   while (live() && Date.now() - started < RENDER_LIMIT_MS) {
     const now = mountedRange(scroller);
     if (!sameRange(now, before)) {
@@ -224,12 +253,4 @@ function sameRange(a: MountedRangeLike, b: MountedRangeLike): boolean {
   return a === b || (a !== null && b !== null && a.min === b.min && a.max === b.max);
 }
 
-function frame(): Promise<void> {
-  return new Promise((resolve) => window.requestAnimationFrame(() => resolve()));
-}
-
-function settle(): Promise<void> {
-  return new Promise((resolve) => {
-    window.requestAnimationFrame(() => window.setTimeout(resolve, SETTLE_MS));
-  });
-}
+type Frame = (delay?: number) => Promise<void>;

@@ -12,27 +12,30 @@ import {
   isPluginChipRemove,
   isWeb,
   pluginChipOf,
+  pluginChipOpenLabel,
+  scrollForAgent,
   sentAttachmentCards,
   sentCardOf,
   sentMessageRows,
+  summaryKindsCss,
   visibleAgentIds,
 } from "./dom/host";
 import { installJump } from "./dom/jump";
 import { installPreview, type PreviewLayer, type PreviewTarget } from "./dom/preview";
 import { installSelection, type Capture, type SelectionLayer, type TextKey } from "./dom/selection";
 import { installToast, type ToastLayer } from "./dom/toast";
-import { installTray, type TrayLayer } from "./dom/tray";
-import { planRestore, planRewrite, withChipUrl } from "./edit-plan";
+import { planRestore, planRewrite, withChipUrl, type RewritePlan } from "./edit-plan";
+import { rewriteDraft } from "./popover-plan";
 import { messages } from "./i18n";
-import { resources } from "./i18n-resources";
-import { identifierNumber, parseSubtitle, previewFromAgentText, previewFromAnnotation } from "./preview-plan";
-import type { OwnAttachment } from "./jump-plan";
+import { identifierNumber, matchesDisplayedTitle, previewFromAgentText, previewFromAnnotation } from "./preview-plan";
+import { chipSource, isOwnChip, type OwnAttachment } from "./jump-plan";
 import { SOURCE_ID } from "./source";
 import {
   AnnotationCache,
   AnnotationStore,
   BIND_WINDOW_MS,
   SentHistory,
+  SOURCE_TITLES,
   type Annotation,
   type KeyValueStorage,
   type SentCard,
@@ -55,9 +58,6 @@ const SYNC_EVERY_MS = 1000;
 const GLOBAL_KEY = "__paseoAnnotateShared_v1";
 /** Rows seen this long ago are forgotten; they are long past binding. */
 const SEEN_TTL_MS = 10 * 60_000;
-/** The source title in every app language: a card sent before a language switch still matches. */
-const SOURCE_TITLES = [...new Set(Object.values(resources).map((resource) => resource.source.title))];
-
 type AttachmentItem = PluginAttachmentItem;
 
 /** A chip deleted from the edit card, kept for Undo. */
@@ -72,7 +72,7 @@ interface Instance {
   token: string;
   owns(agentId: string): boolean;
   add(capture: Capture, comment: string): string | null;
-  edit(id: string, comment: string): string | null;
+  edit(id: string, comment: string, draftAgentId?: string): string | null;
   /** Removes the chip and the annotation. Resolves to what Undo needs, or an error message. */
   remove(id: string): DeletedChip | string;
   /** Puts a deleted chip back, with `comment` when given. Resolves to an error message, or null. */
@@ -86,10 +86,14 @@ interface Instance {
   ownAttachments?(agentId: string): OwnAttachment[] | null;
   t(key: TextKey | "toast.undo"): string;
   deletedText(number: number): string;
+  storeChanged?(): void;
 }
 
 interface Shared {
   store: AnnotationStore;
+  unsubscribeStore?: () => void;
+  updateSummary?: (rows?: SentRows) => void;
+  summaryStyle?: any | null;
   cache: AnnotationCache;
   /** Missing on an object made by an older bundle; `startUi` fills it in. */
   sent?: SentHistory;
@@ -99,15 +103,14 @@ interface Shared {
   nextToken: number;
   highlights: HighlightLayer | null;
   selection: SelectionLayer | null;
-  jump: (() => void) | null;
+  jump: ReturnType<typeof installJump> | null;
   preview?: PreviewLayer | null;
   toast?: ToastLayer | null;
-  tray?: TrayLayer | null;
 }
 
 function storage(): KeyValueStorage | null {
   try {
-    return typeof localStorage === "undefined" ? null : localStorage;
+    return !isWeb() || typeof localStorage === "undefined" ? null : localStorage;
   } catch {
     return null;
   }
@@ -140,25 +143,23 @@ function anyInstance(state: Shared): Instance | null {
   return state.instances.values().next().value ?? null;
 }
 
-const acceptsSubtitle = (subtitle: string) => parseSubtitle(subtitle, SOURCE_TITLES) !== null;
-
+const acceptsSentType = (subtitle: string) => identifierNumber(subtitle) !== null;
 const titleOf = (annotation: Annotation) => annotation.title ?? chipTitle(annotation.rangeText);
-
-/** The annotation number on a chip or card subtitle, or null for a picker chip or another source. */
-function subtitleNumber(subtitle: string): number | null {
-  const parsed = parseSubtitle(subtitle, SOURCE_TITLES);
-  return parsed ? identifierNumber(parsed.identifier) : null;
-}
 
 /** The sent card under `node` and the annotation pinned to it, if any. */
 function sentAnnotationAt(state: Shared, node: any): { annotation: Annotation; card: any; label: string } | null {
-  const found = sentCardOf(node, acceptsSubtitle);
+  const found = sentCardOf(node, acceptsSentType);
   if (!found || !state.sent) return null;
   const agentId = agentIdFor(found.row);
-  const number = subtitleNumber(found.card.subtitle);
+  const number = identifierNumber(found.card.subtitle);
   if (!agentId || number === null) return null;
-  const annotation = state.sent.lookup(agentId, found.messageId).find((item) => item.number === number);
-  return annotation ? { annotation, card: found.card.card, label: found.card.subtitle } : null;
+  const details = SOURCE_TITLES.map((title) => title + " " + number);
+  const annotation = state.sent.lookup(agentId, found.messageId).find((item) =>
+    item.number === number && matchesDisplayedTitle(titleOf(item), found.card.title, details));
+
+  if (!annotation) return null;
+  const source = anyInstance(state)?.t("source.title") ?? SOURCE_TITLES[0] ?? "";
+  return { annotation, card: found.card.card, label: (source + " " + number).trim() };
 }
 
 /** What the hover preview shows for the chip or sent card under `node`. */
@@ -168,18 +169,50 @@ function previewAt(state: Shared, node: any): PreviewTarget | null {
     const sent = sentAnnotationAt(state, node);
     return sent ? { anchor: sent.card, data: previewFromAnnotation(sent.annotation, sent.label) } : null;
   }
-  const label = attachmentLabelOf(chip);
-  const parsed = label ? parseSubtitle(label.subtitle, SOURCE_TITLES) : null;
+  const textLabel = attachmentLabelOf(chip);
   const agentId = agentIdFor(chip);
-  if (!label || !parsed || !agentId) return null;
+  if (!textLabel || !agentId || isPluginChipRemove(node)) return null;
+  const label = { ...textLabel, openLabel: pluginChipOpenLabel(chip) };
+  const owner = ownerOf(state, agentId);
+  const parsed = chipSource(label, SOURCE_TITLES);
+  if (!parsed || !isOwnChip(label, SOURCE_TITLES, owner?.ownAttachments?.(agentId) ?? null)) return null;
+  const detail = parsed.title + " " + parsed.identifier;
   const number = identifierNumber(parsed.identifier);
   if (number !== null) {
     const annotation = state.store.forAgent(agentId).find((item) => item.number === number);
-    return annotation ? { anchor: chip, data: previewFromAnnotation(annotation, label.subtitle) } : null;
+    return annotation ? { anchor: chip, data: previewFromAnnotation(annotation, detail) } : null;
   }
-  const text = ownerOf(state, agentId)?.pickerText(agentId, label.title) ?? null;
-  const data = text ? previewFromAgentText(text, label.subtitle) : null;
+  const text = owner?.pickerText(agentId, label.title) ?? null;
+  const data = text ? previewFromAgentText(text, detail) : null;
   return data ? { anchor: chip, data } : null;
+}
+
+/** Resolve pane ownership once per sync for both binding and summary styling. */
+function visibleSentRows() {
+  return sentMessageRows().map(entry => ({ ...entry, agentId: agentIdFor(entry.row) }));
+}
+type SentRows = ReturnType<typeof visibleSentRows>;
+
+function updateSummary(state: Shared, rows: SentRows = visibleSentRows()): void {
+  const agents = visibleAgentIds().filter(id => ownerOf(state, id)?.ownAttachments?.(id)?.length);
+  const messages = new Set<string>();
+  for (const { agentId, messageId } of rows) {
+    if (agentId && state.sent?.isBound(agentId, messageId)) messages.add(messageId);
+  }
+  // visibleAgentIds already returns unique IDs. Stable ordering avoids unnecessary style invalidations.
+  const css = summaryKindsCss(agents.sort(), [...messages].sort());
+  if (!css) {
+    state.summaryStyle?.remove();
+    state.summaryStyle = null;
+  } else if (!state.summaryStyle) {
+    const style = document.createElement("style");
+    style.setAttribute("data-paseo-annotate-summary", "");
+    style.textContent = css;
+    document.head.appendChild(style);
+    state.summaryStyle = style;
+  } else if (state.summaryStyle.textContent !== css) {
+    state.summaryStyle.textContent = css;
+  }
 }
 
 /**
@@ -187,12 +220,11 @@ function previewAt(state: Shared, node: any): PreviewTarget | null {
  * composer. Only the newest user message of a chat is a candidate, and only
  * shortly after it first appeared; see `SentHistory.bind`.
  */
-function bindSentMessages(state: Shared): void {
+function bindSentMessages(state: Shared, rows: SentRows): void {
   const sent = state.sent;
   const seen = state.seen;
   if (!sent || !seen) return;
   const now = Date.now();
-  const rows = sentMessageRows();
   // The newest user message of each chat: the highest list position, or the
   // last in document order when the list does not number its rows.
   const newest = new Map<any, { row: any; index: number | null }>();
@@ -202,8 +234,7 @@ function bindSentMessages(state: Shared): void {
     const best = newest.get(scroller);
     if (!best || index === null || best.index === null || index >= best.index) newest.set(scroller, { row, index });
   }
-  for (const { row, messageId } of rows) {
-    const agentId = agentIdFor(row);
+  for (const { row, messageId, agentId } of rows) {
     if (!agentId) continue;
     const seenKey = `${agentId}\n${messageId}`;
     let seenAt = seen.get(seenKey);
@@ -215,11 +246,11 @@ function bindSentMessages(state: Shared): void {
     const scroller = row.closest(CHAT_SCROLL);
     if (scroller && newest.get(scroller)?.row !== row) continue;
     const cards: SentCard[] = [];
-    for (const card of sentAttachmentCards(row, acceptsSubtitle)) {
-      const number = subtitleNumber(card.subtitle);
+    for (const card of sentAttachmentCards(row, acceptsSentType, { includeHidden: true })) {
+      const number = identifierNumber(card.subtitle);
       if (number !== null) cards.push({ number, title: card.title });
     }
-    if (cards.length > 0) sent.bind(agentId, messageId, cards, seenAt);
+    if (cards.length > 0) sent.bind(agentId, messageId, cards, seenAt, true);
   }
   for (const [seenKey, at] of seen) if (now - at > SEEN_TTL_MS) seen.delete(seenKey);
 }
@@ -234,6 +265,12 @@ function startUi(state: Shared): void {
   const store = new AnnotationStore();
   for (const item of state.store.list()) store.add(item);
   state.store = store;
+  // The UI owns the current store. Each host keeps its subscribers across replacements.
+  const notify = () => {
+    for (const instance of state.instances.values()) instance.storeChanged?.();
+  };
+  state.unsubscribeStore = store.subscribe(notify);
+  notify();
   state.cache = new AnnotationCache(storage());
   state.sent = new SentHistory(storage(), titleOf);
   state.seen ??= new Map();
@@ -266,14 +303,12 @@ function startUi(state: Shared): void {
       if (!owner) return anyInstance(state)?.t("errors.noComposer") ?? "";
       const deleted = owner.remove(id);
       if (typeof deleted === "string") return deleted;
-      state.tray?.update();
       toast.show({
         text: owner.deletedText(deleted.annotation.number),
         actionLabel: owner.t("toast.undo"),
         onAction() {
           const restorer = state.instances.get(owner.token) ?? ownerOf(state, deleted.annotation.agentId);
           restorer?.restore(deleted, draft);
-          state.tray?.update();
         },
         around: from.around,
         paletteFrom: from.paletteFrom,
@@ -300,14 +335,7 @@ function startUi(state: Shared): void {
   state.selection = selection;
   state.preview = preview;
   state.toast = toast;
-  state.tray = installTray({
-    isQuoteChip: (chip) => {
-      const label = attachmentLabelOf(chip);
-      return Boolean(label && acceptsSubtitle(label.subtitle));
-    },
-  });
   state.jump = installJump({
-    sourceTitle: () => anyInstance(state)?.t("source.title") ?? "",
     sourceTitles: SOURCE_TITLES,
     ownAttachments: (agentId) => {
       // During a reload an older bundle's instance of the same host may come first; skip it.
@@ -321,33 +349,77 @@ function startUi(state: Shared): void {
     findSent: (node) => sentAnnotationAt(state, node),
     highlights,
   });
+  state.updateSummary = rows => updateSummary(state, rows);
+  state.updateSummary();
 }
 
 function stopUi(state: Shared): void {
+  state.updateSummary = undefined;
+  state.summaryStyle?.remove();
+  state.summaryStyle = null;
+  state.unsubscribeStore?.();
+  state.unsubscribeStore = undefined;
   state.jump?.();
   state.jump = null;
   state.preview?.dispose();
   state.toast?.dispose();
-  state.tray?.dispose();
   state.selection?.dispose();
   state.highlights?.dispose();
   state.preview = null;
   state.toast = null;
-  state.tray = null;
   state.selection = null;
   state.highlights = null;
 }
 
-/** Runs the DOM side for one plugin instance. Returns its cleanup. */
-export function installAnnotations(client: PluginClientContext): () => void {
-  if (!isWeb()) return () => {};
+/** Per-host composer bridge. Only web instances install DOM listeners and polling. */
+export function installAnnotations(client: PluginClientContext) {
+  const web = isWeb();
   const state = shared();
   const token = `h${state.nextToken++}`;
 
   const composerOf = (agentId: string) => client.composers({ agentId })[0] ?? null;
 
+  const storeListeners = new Set<() => void>();
+  let version = 0;
+
+  function restoreItem(agentId: string, before: string[], item: AttachmentItem): string | null {
+    const composer = composerOf(agentId);
+    if (!composer) return client.i18n.t(messages, "errors.noComposer");
+    const ownItems = composer.attachments.filter(chip => chip.sourceId === SOURCE_ID).map(chip => chip.item);
+    const restorePlan = planRestore(ownItems, before, item);
+    if (!restorePlan) return null;
+    const error = applyPlan(composer, restorePlan);
+    // Both anchored restore() and picker/draft Undo come through here.
+    state.updateSummary?.();
+    return error;
+  }
+
+  function applyPlan(composer: NonNullable<ReturnType<typeof composerOf>>, changes: RewritePlan<AttachmentItem>) {
+    const plan = withChipUrl(changes, CHIP_URL);
+    let firstError: string | null = null;
+    for (const itemId of plan.removeIds) {
+      try {
+        composer.removeAttachment({ sourceId: SOURCE_ID, itemId });
+      } catch (cause) {
+        firstError ??= cause instanceof Error ? cause.message : String(cause);
+      }
+    }
+    for (const restored of plan.addItems) {
+      try {
+        composer.addAttachment({ sourceId: SOURCE_ID, item: restored });
+      } catch (cause) {
+        firstError ??= cause instanceof Error ? cause.message : String(cause);
+      }
+    }
+    return firstError;
+  }
+
   const instance: Instance = {
     token,
+    storeChanged() {
+      version++;
+      storeListeners.forEach(listener => listener());
+    },
     owns: (agentId) => composerOf(agentId) !== null,
     t: (key) => client.i18n.t(messages, key),
     deletedText: (number) => client.i18n.t(messages, "toast.deleted", { number }),
@@ -388,36 +460,24 @@ export function installAnnotations(client: PluginClientContext): () => void {
       }
       state.store.add(annotation);
       state.cache.put(annotation);
-      state.tray?.update();
+      state.updateSummary?.();
       return null;
     },
-    edit(id, comment) {
+    edit(id, comment, draftAgentId) {
       const existing = state.store.get(id);
-      if (!existing) return client.i18n.t(messages, "errors.annotationGone");
-      const composer = composerOf(existing.agentId);
+      const agentId = existing?.agentId ?? draftAgentId;
+      if (!agentId || (draftAgentId && draftAgentId !== agentId)) return client.i18n.t(messages, "errors.annotationGone");
+      const composer = composerOf(agentId);
       if (!composer) return client.i18n.t(messages, "errors.noComposer");
       const ownItems = composer.attachments
         .filter((chip) => chip.sourceId === SOURCE_ID)
         .map((chip) => chip.item);
-      const updated: Annotation = { ...existing, comment };
-      const rewrite = planRewrite(ownItems, id, formatForAgent(updated));
+      const item = ownItems.find(candidate => candidate.id === id);
+      if (!item || !identifierNumber(item.identifier)) return client.i18n.t(messages, "errors.annotationGone");
+      const next = existing ? formatForAgent({ ...existing, comment }) : rewriteDraft(item.text, comment);
+      const rewrite = planRewrite(ownItems, id, next);
       if (!rewrite) return client.i18n.t(messages, "errors.annotationGone");
-      const plan = withChipUrl(rewrite, CHIP_URL);
-      let firstError: string | null = null;
-      for (const itemId of plan.removeIds) {
-        try {
-          composer.removeAttachment({ sourceId: SOURCE_ID, itemId });
-        } catch (cause) {
-          firstError ??= cause instanceof Error ? cause.message : String(cause);
-        }
-      }
-      for (const item of plan.addItems) {
-        try {
-          composer.addAttachment({ sourceId: SOURCE_ID, item });
-        } catch (cause) {
-          firstError ??= cause instanceof Error ? cause.message : String(cause);
-        }
-      }
+      const firstError = applyPlan(composer, rewrite);
       if (firstError) return firstError;
       const stored = state.store.update(id, { comment });
       if (stored) state.cache.put(stored);
@@ -441,13 +501,12 @@ export function installAnnotations(client: PluginClientContext): () => void {
       // The numbers of the chips left stay as they are (ADR-002).
       state.store.remove(id);
       state.cache.delete([id]);
+      state.updateSummary?.();
       return { annotation: existing, item: { ...item }, before: ownItems.map((candidate) => candidate.id) };
     },
     restore(deleted, comment) {
       if (state.store.get(deleted.annotation.id)) return null;
       const agentId = deleted.annotation.agentId;
-      const composer = composerOf(agentId);
-      if (!composer) return client.i18n.t(messages, "errors.noComposer");
       let annotation: Annotation = { ...deleted.annotation, owner: token, comment: comment ?? deleted.annotation.comment };
       // Every chip was cleared and new ones took the number in the meantime: take the next one.
       if (state.store.forAgent(agentId).some((item) => item.number === annotation.number)) {
@@ -458,27 +517,7 @@ export function installAnnotations(client: PluginClientContext): () => void {
         identifier: String(annotation.number),
         text: formatForAgent(annotation),
       };
-      const ownItems = composer.attachments
-        .filter((chip) => chip.sourceId === SOURCE_ID)
-        .map((chip) => chip.item);
-      const restorePlan = planRestore(ownItems, deleted.before, restored);
-      if (!restorePlan) return null;
-      const plan = withChipUrl(restorePlan, CHIP_URL);
-      let firstError: string | null = null;
-      for (const itemId of plan.removeIds) {
-        try {
-          composer.removeAttachment({ sourceId: SOURCE_ID, itemId });
-        } catch (cause) {
-          firstError ??= cause instanceof Error ? cause.message : String(cause);
-        }
-      }
-      for (const item of plan.addItems) {
-        try {
-          composer.addAttachment({ sourceId: SOURCE_ID, item });
-        } catch (cause) {
-          firstError ??= cause instanceof Error ? cause.message : String(cause);
-        }
-      }
+      const firstError = restoreItem(agentId, deleted.before, restored);
       // `attachments` is a snapshot taken when the composer was looked up: look it up again.
       const after = composerOf(agentId);
       if (!after?.attachments.some((chip) => chip.sourceId === SOURCE_ID && chip.item.id === annotation.id)) {
@@ -492,7 +531,8 @@ export function installAnnotations(client: PluginClientContext): () => void {
       const composer = composerOf(agentId);
       if (!composer) return null;
       const matches = composer.attachments.filter(
-        (chip) => chip.sourceId === SOURCE_ID && !state.store.get(chip.item.id) && chip.item.title === title,
+        (chip) => chip.sourceId === SOURCE_ID && !state.store.get(chip.item.id) && chip.item.identifier === "¶" &&
+          matchesDisplayedTitle(chip.item.title, title, SOURCE_TITLES.map((source) => source + " ¶")),
       );
       return matches.length === 1 ? (matches[0]!.item.text ?? null) : null;
     },
@@ -506,8 +546,9 @@ export function installAnnotations(client: PluginClientContext): () => void {
   };
 
   /** Matches the store to this host's composers. Composers are local state, so this is cheap. */
-  const sync = () => {
-    const agentIds = new Set([...state.store.agentIds(token), ...state.cache.agentIds(), ...visibleAgentIds()]);
+  const sync = (only?: string) => {
+    if (!web) return;
+    const agentIds = only ? [only] : new Set([...state.store.agentIds(token), ...state.cache.agentIds(), ...visibleAgentIds()]);
     for (const agentId of agentIds) {
       const composer = composerOf(agentId);
       // Unknown here: another host's chat, or one still loading. Leave it alone.
@@ -518,18 +559,22 @@ export function installAnnotations(client: PluginClientContext): () => void {
       // Sent or removed with X: kept briefly so a sent message's cards can find theirs.
       state.sent?.record(removed);
     }
-    bindSentMessages(state);
-    state.tray?.update();
+    if (!only) state.sent?.expire();
+    const rows = visibleSentRows();
+    bindSentMessages(state, rows);
+    state.updateSummary?.(rows);
     reportFocus();
   };
 
   // The attachment picker ranks the chat on screen first. Only this host's chats count.
   let focused: string | null = null;
+  let reportedAt = 0;
   const reportFocus = () => {
     const focusedId = focusedAgentId();
     const candidates = focusedId ? [focusedId, ...visibleAgentIds()] : visibleAgentIds();
     const agentId = candidates.find((id) => composerOf(id) !== null) ?? null;
-    if (agentId === focused) return;
+    if (agentId === focused && (!agentId || Date.now() - reportedAt < 240_000)) return;
+    reportedAt = Date.now();
     focused = agentId;
     void client.rpc(reportFocusRpc, { agentId }).catch(() => {
       focused = null;
@@ -549,29 +594,58 @@ export function installAnnotations(client: PluginClientContext): () => void {
   const onKeyDown = (event: any) => {
     if (event.key === "Enter") syncSoon();
   };
+  const bridge = {
+    sync,
+    restoreItem,
+    subscribeStore(listener: () => void) {
+      storeListeners.add(listener);
+      return () => { storeListeners.delete(listener); };
+    },
+    storeVersion: () => version,
+    get: (id: string) => {
+      const item = state.store.get(id);
+      return item?.owner === token ? item : undefined;
+    },
+    canJump: (agentId: string) => web && !!scrollForAgent(agentId),
+    jump: (item: Annotation) => state.jump?.show(item),
+    edit: instance.edit,
+    remove: instance.remove,
+    restore: instance.restore,
+    comment: (agentId: string) => state.selection?.openSelectionComment(agentId),
+    quick: (agentId: string) => state.selection?.quickAddSelection(agentId),
+  };
+  state.instances.set(token, instance);
+  const dispose = () => {
+    storeListeners.clear();
+    state.instances.delete(token);
+    state.store.dropOwner(token);
+    if (state.instances.size === 0) {
+      if (web) stopUi(state);
+      delete (globalThis as unknown as Record<string, unknown>)[GLOBAL_KEY];
+    } else {
+      state.updateSummary?.();
+    }
+  };
+  if (!web) return { ...bridge, dispose };
   document.addEventListener("pointerup", onPointerUp, true);
   document.addEventListener("keydown", onKeyDown, true);
   const timer = window.setInterval(sync, SYNC_EVERY_MS);
 
-  state.instances.set(token, instance);
   startUi(state);
   sync();
 
-  return () => {
+  const stop = () => {
     window.clearInterval(timer);
     window.clearTimeout(soon);
     window.clearTimeout(later);
     document.removeEventListener("pointerup", onPointerUp, true);
     document.removeEventListener("keydown", onKeyDown, true);
-    state.instances.delete(token);
-    state.store.dropOwner(token);
-    if (state.instances.size === 0) {
-      stopUi(state);
-      // A reloaded or upgraded bundle starts from fresh objects, not this bundle's.
-      delete (globalThis as unknown as Record<string, unknown>)[GLOBAL_KEY];
-    }
+    dispose();
   };
+  return { ...bridge, dispose: stop };
 }
+
+export type AnnotationRuntime = ReturnType<typeof installAnnotations>;
 
 function newId(): string {
   const crypto = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;

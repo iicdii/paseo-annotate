@@ -65,3 +65,18 @@ test("the SDK fills in the deleted annotation number in every language", async (
   assert.equal(korean.t(messages, "toast.deleted", { number: 3 }), "인용 3번을 지웠습니다");
   korean.dispose();
 });
+
+test("the list and shortcuts are available in all nine languages", () => {
+  for (const tree of Object.values(resources)) {
+    for (const key of ["list.jump", "list.close", "list.cancel", "quote.comment", "quote.quick"]) {
+      assert.ok(leaves(tree).get(key)?.trim(), key);
+    }
+  }
+});
+
+test("picker deletion has a separate, unnumbered message in every locale", () => {
+  for (const tree of Object.values(resources)) {
+    assert.doesNotMatch(tree.toast.deletedItem, /¶|\{\{/);
+  }
+  assert.equal(resources.ko.toast.deletedItem, "인용을 지웠습니다");
+});

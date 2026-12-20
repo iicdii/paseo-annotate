@@ -90,6 +90,8 @@ export type TextKey =
 
 export interface SelectionLayer {
   element: any;
+  openSelectionComment(agentId: string): void;
+  quickAddSelection(agentId: string): void;
   openEdit(annotation: Annotation): void;
   /** True while the comment card (add or edit) is open. */
   isOpen(): boolean;
@@ -505,6 +507,22 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
   field.addEventListener("keydown", onFieldKeyDown);
   field.addEventListener("input", updateSubmitTone);
 
+  const fromShortcut = (agentId: string, quick: boolean) => {
+    if (mode === "card" || mode === "edit") return;
+    const next = readSelection(host, callbacks);
+    if (!next || next.capture.agentId !== agentId) return;
+    showBar(next);
+    if (!quick) return openCard();
+    const message = callbacks.add(next.capture, "");
+    if (message) {
+      openCard();
+      error.textContent = message;
+      return;
+    }
+    window.getSelection()?.removeAllRanges();
+    hide();
+  };
+
   const evaluate = () => {
     scheduled = 0;
     if (mode === "card" || mode === "edit") return;
@@ -586,6 +604,8 @@ export function installSelection(callbacks: SelectionCallbacks): SelectionLayer 
   return {
     element: host,
     openEdit,
+    openSelectionComment: (agentId) => fromShortcut(agentId, false),
+    quickAddSelection: (agentId) => fromShortcut(agentId, true),
     isOpen: () => mode === "card" || mode === "edit",
     dispose() {
       disposed = true;

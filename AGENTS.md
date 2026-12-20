@@ -2,10 +2,10 @@
 
 ## Overview
 
-`paseo-annotate` is a public Paseo plugin (minimum Paseo `>=0.18.2`) that lets users select passages in assistant replies, attach them as composer chips with an optional comment, keep persistent numbered highlights with badges on the reply, and search earlier reply paragraphs from the composer attachment menu.
+`paseo-annotate` is a public Paseo plugin (minimum Paseo `>=0.22.0`) that lets users select passages in assistant replies, attach them as composer chips with an optional comment, keep persistent numbered highlights with badges on the reply, and search earlier reply paragraphs from the composer attachment menu.
 
 - Selection bar, comment card, highlights, and badges run on desktop and web only.
-- On iOS and Android, all DOM features are disabled and only the attachment menu search picker runs.
+- On iOS and Android, all DOM features are disabled and the attachment picker and React Native quote list remain available.
 - Keep runtime `dependencies` empty in `package.json` so users install cleanly without an npm shrinkwrap lockfile.
 
 ## Commands
@@ -27,10 +27,11 @@ paseo plugin reload annotate
 
 ## Directory Layout
 
-- `index.client.tsx`: client runtime entry. Registers the attachment source and installs desktop/web DOM layers.
+- `index.client.tsx`: client runtime entry. Registers the attachment source, ComposerPill and two agent shortcuts. Installs DOM layers only on desktop/web.
 - `index.server.ts`: daemon subprocess entry. Registers `annotate.search` and `annotate.report-focus` RPC handlers.
 - `shared/`: runtime-neutral contracts and pure helpers bundled into both client and server (`contracts.ts`, `format.ts`, `paragraphs.ts`).
 - `client/`: client-only state, i18n, attachment source definition, anchor matching, and runtime coordination (`runtime.ts`, `store.ts`, `anchor.ts`, `source.ts`, `i18n.ts`, `i18n-resources.ts`).
+- `client/composer-pill.tsx`: cross-platform quote list. Use SDK controls, keep browser operations behind the runtime bridge and pure display logic in `client/popover-plan.ts`. Leave attachment layout to Paseo.
 - `client/dom/`: browser DOM modules (`host.ts`, `text.ts`, `selection.ts`, `highlights.ts`).
 - `server/`: daemon-only RPC implementations (`search.ts`).
 - `test/`: `node --test` unit tests (`*.test.ts`).

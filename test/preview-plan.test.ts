@@ -4,6 +4,8 @@ import { resources } from "../client/i18n-resources.ts";
 import {
   displayQuote,
   identifierNumber,
+  matchesDisplayedTitle,
+  parseOpenLabel,
   parseSubtitle,
   previewFromAgentText,
   previewFromAnnotation,
@@ -141,4 +143,35 @@ test("identifierNumber reads numbers only", () => {
   assert.equal(identifierNumber("¶"), null);
   assert.equal(identifierNumber("0"), null);
   assert.equal(identifierNumber("3a"), null);
+});
+
+test("parseOpenLabel reads Paseo 0.22.1 openGithub labels in every locale", () => {
+  const labels: Record<keyof typeof resources, string> = {
+    en: "Open Annotation 2",
+    ko: "인용 2 열기",
+    ja: "注釈 2を開く",
+    "zh-CN": "打开 批注 2",
+    es: "Abrir Anotación 2",
+    fr: "Ouvrir Annotation 2",
+    "pt-BR": "Abrir Anotação 2",
+    ru: "Открыть Аннотация 2",
+    ar: "افتح تعليق توضيحي 2",
+  };
+  for (const locale of Object.keys(labels) as Array<keyof typeof resources>) {
+    for (const identifier of ["2", "¶"]) {
+      const label = labels[locale].replace("2", identifier);
+      assert.deepEqual(parseOpenLabel(label, TITLES), { title: resources[locale].source.title, identifier }, locale);
+    }
+  }
+});
+
+test("a trailing action never permits dropping a word from another source name", () => {
+  assert.equal(parseOpenLabel("내 인용 2 열기", TITLES), null);
+  assert.equal(parseOpenLabel("コード 注釈 2を開く", TITLES), null);
+});
+
+test("chipNames uses detail alone when it contains the original title", () => {
+  assert.ok(matchesDisplayedTitle("인용", "인용 2", ["인용 2"]));
+  assert.ok(matchesDisplayedTitle("2", "Annotation 2", ["Annotation 2"]));
+  assert.ok(!matchesDisplayedTitle("인용", "인용 · 인용 2", ["인용 2"]));
 });

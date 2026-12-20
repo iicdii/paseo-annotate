@@ -4,9 +4,9 @@
 
 ## 대상 환경과 제약
 
-- 최소 Paseo 버전은 `0.18.2`이다(`paseo-plugin.json`의 `requirements.paseo: ">=0.18.2"`).
+- 최소 Paseo 버전은 `0.22.0`이다(`paseo-plugin.json`의 `requirements.paseo: ">=0.22.0"`).
 - 선택 막대, 코멘트 카드, 하이라이트, 번호 배지는 데스크톱(Electron)과 웹 앱에서만 동작한다.
-- iOS와 Android에서는 플러그인이 시스템 텍스트 선택 메뉴를 확장할 수 없으므로 DOM 레이어를 모두 끄고 첨부 메뉴의 검색 선택기만 실행한다.
+- iOS와 Android에서는 플러그인이 시스템 텍스트 선택 메뉴를 확장할 수 없으므로 DOM 레이어를 모두 끄고 검색 선택기와 React Native 인용 목록을 실행한다.
 - 런타임 `dependencies`는 0개로 유지하고, 호스트가 제공하는 모듈과 개발 도구만 `devDependencies`에 둔다.
 
 ## 확인한 플랫폼 계약
@@ -14,9 +14,9 @@
 | 항목 | 내용 |
 | --- | --- |
 | 칩 추가와 삭제 | `client.composers({ agentId })`의 `addAttachment`와 `removeAttachment`를 사용한다. 등록한 첨부 소스만 허용하며 update API는 없다. `addAttachment`는 같은 `item.id`가 이미 있으면 무시하고, `composer.attachments`는 호출 시점의 이 플러그인 전용 스냅샷이다. |
-| 칩 렌더링 | Paseo 앱의 `PluginResourceAttachmentPill`이 소스 아이콘, `item.title`, 부제(`${source.title} ${item.identifier}`), 삭제(X) 버튼을 `[data-testid="composer-attachment-tray"]` 안에 줄바꿈 배치로 렌더링한다. |
-| 보낸 메시지 카드 | 전송 시 호스트가 플러그인 첨부를 낙관적 `user_message`에 `externalResource`로 붙여 `[data-testid="user-message"]` 안에 2줄 카드(제목, 부제)로 렌더링한다. 데몬 타임라인 스키마에는 첨부 필드가 없어 새로고침 후에는 카드가 남지 않는다. |
-| 칩 클릭 | 칩 본문(`[data-testid="composer-plugin-resource-attachment-pill"]`)의 `click`은 `document` capture 단계를 지난 뒤 앱 루트(`#root`)의 위임 핸들러에서 `onOpen`을 실행하고, 앱은 `openExternalUrl(item.url)`을 호출한다. Paseo 0.18.2~0.19.3은 비 HTTP(S) URL을 무시한다. 0.20.0 이상은 `classifyLink`로 분류하며, 커스텀 스킴(`external-protocol`)은 데스크톱(Electron)에서 외부 프로토콜 허용 창(허용 시 OS에 전달), 브라우저 웹에서 동의 없이 `window.open(url, "_blank", "noopener,noreferrer")`(새 탭 또는 브라우저 자체 처리), iOS·Android에서 동의 시트로 이어진다. `about:` 같은 차단 스킴(`blocked-scheme`)은 공식 `reference.md`에 "Ignored"로 적혀 있고, `openExternalUrl` 소스상 모든 플랫폼에서 조용히 반환된다. 그래서 칩 URL은 `CHIP_URL`(`about:blank`)이며, 데스크톱과 웹에서는 이 플러그인 칩으로 확인된 칩의 `click` 전파를 `document` capture 단계에서 멈춘다([ADR-016](adr/ADR-016-about-blank-chip-url-and-click-guard.md)). |
+| 칩 렌더링 | CompactAttachments는 한 줄과 요약 목록을 사용한다. 플러그인 칩 래퍼 안에 본문 버튼과 삭제 버튼이 있다. 본문의 접근성 라벨과 펼친 목록의 부제에는 소스 제목과 식별자가 함께 있다. |
+| 보낸 메시지 카드 | CompactMessageAttachments는 사용자 메시지의 attachment-line에 제목과 숫자를 가로로 배치한다. 전송 직후 바인딩할 때는 접힌 측정 행까지 읽는다. 요약 버튼은 항상 제외한다. 호버와 클릭은 보이는 개별 버튼의 부모만 카드로 본다. |
+| 칩 클릭 | 칩 래퍼(`[data-testid="composer-plugin-resource-attachment-pill"]`) 안 본문 버튼의 `click`은 `document` capture 단계를 지난 뒤 앱 루트(`#root`)의 위임 핸들러에서 `onOpen`을 실행하고, 앱은 `openExternalUrl(item.url)`을 호출한다. Paseo 0.18.2~0.19.3은 비 HTTP(S) URL을 무시한다. 0.20.0 이상은 `classifyLink`로 분류하며, 커스텀 스킴(`external-protocol`)은 데스크톱(Electron)에서 외부 프로토콜 허용 창(허용 시 OS에 전달), 브라우저 웹에서 동의 없이 `window.open(url, "_blank", "noopener,noreferrer")`(새 탭 또는 브라우저 자체 처리), iOS·Android에서 동의 시트로 이어진다. `about:` 같은 차단 스킴(`blocked-scheme`)은 공식 `reference.md`에 "Ignored"로 적혀 있고, `openExternalUrl` 소스상 모든 플랫폼에서 조용히 반환된다. 그래서 칩 URL은 `CHIP_URL`(`about:blank`)이며, 데스크톱과 웹에서는 이 플러그인 칩으로 확인된 칩의 `click` 전파를 `document` capture 단계에서 멈춘다([ADR-016](adr/ADR-016-about-blank-chip-url-and-click-guard.md)). |
 | 프롬프트 전송 | 데몬의 `buildAgentPrompt`가 메인 텍스트 블록 뒤에 첨부 블록을 순서대로 붙이고, 각 프로바이더가 `attachment.text`를 전달한다. |
 | 첨부 메뉴 | 첨부 소스를 등록하면 입력창 첨부 메뉴에 검색 선택기가 자동으로 노출된다. 검색 RPC는 `{ query }`만 받으며, 서버 핸들러 문맥은 `{ paseo }`만 제공한다. |
 | 런타임 경계 | `shared/`는 `@getpaseo/plugin` 루트와 `zod`만 import할 수 있다. `defineTranslations`는 `@getpaseo/plugin/client` 전용이다. |
@@ -31,7 +31,7 @@
 paseo-plugin.json        플러그인 매니페스트 (id "annotate", 요구 버전, 번역 메타데이터, 미디어)
 package.json             패키지 설정 (name "paseo-annotate", pnpm, 런타임 dependencies 0개)
 OVERVIEW.md              레지스트리 목록 페이지 (기능, 데이터 흐름, 제한 사항)
-index.client.tsx         클라이언트 엔트리 (첨부 소스 등록, DOM 레이어 설치 및 정리)
+index.client.tsx         클라이언트 엔트리 (첨부 소스, ComposerPill, 에이전트 단축키 등록 및 해제, DOM 레이어 관리)
 index.server.ts          서버 엔트리 (search, reportFocus RPC 핸들러 등록)
 shared/
   contracts.ts           defineRpc 계약 (annotate.search, annotate.report-focus), 칩 URL 상수 CHIP_URL
@@ -47,18 +47,18 @@ client/
   jump-plan.ts           가상화 목록 스크롤 방향, 비율 추정, 칩 번호 파싱, 이 플러그인 칩 판정(클릭 전파 차단 대상) 순수 함수
   occlusion-plan.ts      모달·팝오버 가림 판정, 투명 backdrop 제외 순수 함수
   preview-plan.ts        호버 프리뷰 데이터 조립(산문 평문 통일), 선택기 텍스트 복원, 다국어 부제 파싱 순수 함수
-  tray-plan.ts           트레이 2줄 상한 조건·높이·CSS 생성 순수 함수
+  composer-pill.tsx      인용 목록과 인라인 편집, 에이전트별 되돌리기
+  popover-plan.ts        첨부 순서, 표시 데이터, 만료 판정과 초안 코멘트 처리
   store.ts               AnnotationStore(단조 증가 번호, update, reconcile), AnnotationCache, SentHistory(localStorage)
   runtime.ts             호스트별 인스턴스 등록, globalThis 공유 코디네이터, 칩 추가·수정·삭제·복원·동기화, 보낸 메시지 바인딩, 포커스 보고
   dom/
-    host.ts              Paseo 앱 DOM 셀렉터 계약(행별 답변 본문 루트 목록·트레이·보낸 카드·오버레이 레이어·블록·헤딩 판별 포함), 호스트 마크다운 복사, 테마 팔레트 추출
+    host.ts              Paseo 앱 DOM 셀렉터 계약(행별 답변 본문 루트 목록·칩·보낸 카드·오버레이 레이어·블록·헤딩 판별 포함), 호스트 마크다운 복사, 테마 팔레트 추출
     text.ts              TreeWalker 텍스트 인덱싱, 오프셋 계산, Range 복원, 캡처 시점 블록 그룹핑
     selection.ts         선택 감지, 선택 막대, 코멘트 추가·수정 카드(삭제 버튼·단축키 포함, shadow root + slotted textarea)
     highlights.ts        CSS Custom Highlight, 인터랙티브 번호 배지 오버레이, 모달·팝오버 가림 감지, 재앵커링 루프, 원문 강조
     jump.ts              칩·보낸 카드 클릭 감지, 이 플러그인 칩의 click 전파 차단, 가상화 목록 탐색 스크롤, 사용자 입력 취소
     preview.ts           칩·보낸 카드 호버 프리뷰 카드 (shadow root, 툴팁 그룹 타이밍, 스크롤·복사 유지)
     toast.ts             삭제 후 5초 되돌리기 플로팅 토스트 (shadow root, 하단 2px 진행 바, 호버 시 일시 정지)
-    tray.ts              인용 5개 이상 시 트레이 2줄 상한 `<style>` 주입·해제 및 새 칩 스크롤
 server/
   search.ts              최근 에이전트 타임라인 문단 검색과 포커스 힌트 관리
 test/
@@ -156,16 +156,16 @@ Comment:
 
 ### 동기화와 리로드 복원
 
-- 플러그인을 다시 불러오거나 업그레이드할 때 새 번들이 이전 번들보다 먼저 올라온다. 인스턴스가 시작할 때마다 이전 공유 UI를 정리하고 새 번들의 코드로 `AnnotationStore`, `AnnotationCache`, `SentHistory`, 선택 막대, 하이라이트, 칩 클릭 이동, 호버 프리뷰, 되돌리기 토스트, 트레이 상한 레이어를 다시 만들며 기존 인용 항목을 새 store로 옮긴다.
+- 플러그인을 다시 불러오거나 업그레이드할 때 새 번들이 이전 번들보다 먼저 올라온다. 인스턴스가 시작할 때마다 이전 공유 UI를 정리하고 새 번들의 코드로 `AnnotationStore`, `AnnotationCache`, `SentHistory`, 선택 막대, 하이라이트, 칩 클릭 이동, 호버 프리뷰, 되돌리기 토스트를 다시 만들며 기존 인용 항목을 새 store로 옮긴다.
 - 각 호스트 인스턴스는 `store`의 에이전트, `cache`의 에이전트, 현재 화면에 보이는 활성 탭 에이전트를 합친 집합에 대해 `client.composers({ agentId })`를 조회한다.
-- 실행 시점은 초기화 직후, `pointerup`과 `Enter` 직후(0ms, 150ms), 그리고 1초 간격 타이머다.
+- 보이는 탭은 `useComposers({ agentId })`의 첨부 변경 시 해당 에이전트를 즉시 동기화한다. 보조 동기화 시점은 초기화 직후, `pointerup`과 `Enter` 직후(0ms, 150ms), 그리고 1초 간격 타이머다.
 - 컴포저에서 사라진 칩은 `store`, `cache`, 하이라이트에서 제거하고 `SentHistory.record`에 잠시 기록한다. 이어서 `bindSentMessages`가 새로 나타난 최신 사용자 메시지 행의 인용 카드와 5초(`BIND_WINDOW_MS`) 이내 기록을 `(agentId, number, title)`로 맞춰 `(agentId, messageId)`에 일회성 고정 바인딩한다. `store`에 없지만 `cache`에 존재하는 칩은 리로드 뒤 복원으로 간주해 `store`에 다시 넣고 카운터를 최댓값으로 맞춘다.
 - 선택기에서 붙인 칩은 `cache`에 없으므로 `store`에 넣지 않는다.
 
 ### 칩·보낸 카드 클릭 이동
 
-- `document` capture 단계의 `click` 리스너가 컴포저 칩 본문(`[data-testid="composer-plugin-resource-attachment-pill"]`) 또는 바인딩된 보낸 메시지 인용 카드 클릭을 감지한다. 컴포저 칩의 X 버튼(또는 내부 중첩 버튼)은 무시하고, 보낸 카드에서는 텍스트 드래그 선택이 아닐 때만 이동한다.
-- 컴포저 칩은 `aria-label`의 번역된 소스 제목 뒤 번호로 `store`를 조회하고, 보낸 카드는 `SentHistory.lookup(agentId, messageId)`로 해당 턴의 `Annotation`을 찾는다.
+- `document` capture 단계의 `click` 리스너가 컴포저 칩 래퍼(`[data-testid="composer-plugin-resource-attachment-pill"]`) 안 본문 버튼 또는 바인딩된 보낸 메시지 인용 카드 클릭을 감지한다. 컴포저 칩의 X 버튼(또는 내부 중첩 버튼)은 무시하고, 보낸 카드에서는 텍스트 드래그 선택이 아닐 때만 이동한다.
+- 컴포저 칩은 `chipSource`에서 펼친 목록의 전체 부제(`subtitle`) 또는 본문 버튼의 접근성 라벨(`openLabel`)로 소스와 식별자를 확인한다. 짧은 부제는 라벨의 식별자와 일치해야 하며, 전체 부제와 라벨에서 읽은 식별자가 다르면 무시한다. `isOwnChip`으로 컴포저 첨부의 식별자와 표시 제목을 대조한 뒤 번호로 `store`를 조회한다. 보낸 카드는 `SentHistory.lookup(agentId, messageId)`에서 번호와 표시 제목이 맞는 `Annotation`을 찾는다.
 - 대상 답변이 마운트되어 있으면 인용 구절이 화면 가운데에 오도록 부드럽게 스크롤하고, 이동이 끝난 뒤 1.2초 동안 `paseo-annotate-0-flash` 하이라이트로 진하게 강조한다. 강조 도중 칩이 삭제되면 강조도 함께 제거한다.
 - 대상 답변이 가상화로 빠져 있으면 저장한 `rowIndex`를 전체 행 수 대비 비율로 환산해 추정 위치로 먼저 이동한 뒤, 행이 다시 그려질 때까지 기다리며 화면 높이의 85%씩 최대 80회 탐색한다. 방향이 바뀌면 단계 크기를 절반씩(최소 30%) 줄이고, 한쪽 끝에 닿으면 반대 방향으로 1회 전환한다.
 - 대화가 맨 아래에 고정되어 있으면 `scrollTop` 변경이 앱에 의해 되돌려지므로, 이동 전마다 위쪽 합성 `WheelEvent`(`deltaY: -120`)를 보내 고정을 푼다. 사용자 입력 취소 리스너(`wheel`, `pointerdown`, `touchstart`, `keydown`)는 `event.isTrusted`가 참인 이벤트만 받아 탐색을 중단한다. 탭 전환으로 스크롤 컨테이너가 숨겨져도 탐색을 중단한다.
@@ -184,10 +184,14 @@ Comment:
 - 우측 인라인 휴지통 버튼을 클릭하거나 `⌘/Ctrl+Backspace`를 누르면 `composer.removeAttachment`, `store.remove`, `cache.delete`로 즉시 삭제하고(ADR-002에 따라 남은 칩 번호 유지), 삭제 직전 칩 순서 스냅샷과 작성 중이던(dirty) 코멘트를 담아 5초간 되돌리기 토스트(`toast.ts`)를 띄운다. 토스트 하단에는 `transform: scaleX` 기반 2px 진행 바가 5초에 맞춰 줄어들며, 호버하면 타이머와 함께 일시 정지하고 떠나면 남은 위치에서 2초 동안 0까지 이어서 줄어든다(`prefers-reduced-motion` 환경에서는 숨김). 되돌리기를 누르면 `planRestore`(`client/edit-plan.ts`)가 순서 변경 여부를 판정해 꼬리 칩 재추가로 원래 자리에(순서가 바뀌었으면 끝에) 칩과 작성 중이던 코멘트, 하이라이트·배지를 복원한다.
 - clean 상태에서는 같은 배지 재클릭·바깥 클릭·`Esc`·칩 삭제 시 창이 닫히며, dirty 상태에서는 바깥/배지 클릭으로 내용이 사라지지 않고 `Esc`로만 취소한다.
 
-### 첨부 트레이 높이 상한
+### 인용 목록과 단축키
 
-- `tray.ts`가 동기화와 칩 추가·삭제·복원 시 화면의 `[data-testid="composer-attachment-tray"]`를 점검해, 이 플러그인의 인용 칩이 5개(`TRAY_CAP_THRESHOLD`) 이상인 트레이가 하나라도 있으면 `<style data-paseo-annotate-tray>`를 `document.head`에 주입한다.
-- 규칙은 `:has(> :nth-child(5))`로 칩이 적은 다른 pane 트레이를 제외하고, 측정한 첫 칩 높이와 `rowGap`으로 2줄 `max-height`와 `overflow-y: auto`를 적용하며, 좌상단 `X` 버튼이 잘리지 않도록 8px 패딩과 음수 마진으로 보정한다. 칩이 늘어나면 맨 아래로 스크롤하고, 4개 이하가 되거나 플러그인이 해제되면 `<style>`을 즉시 제거한다.
+데스크톱과 웹에서는 인용(번호 또는 `¶`)이 있는 활성 채팅의 컴포저와 `SentHistory`에 연결된 보낸 메시지에만 요약 버튼의 세 번째 자식(`kinds`)을 숨긴다. `host.ts`의 `summaryKindsCss`가 범위를 정하고 `runtime.ts`가 `document.head`의 `<style data-paseo-annotate-summary>` 하나를 관리한다. 아이콘, 개수, 펼침 화살표와 채팅 DOM은 유지한다. 대상이 없어지거나 UI가 해제되면 스타일을 제거한다.
+
+- `addComposerPillItem`으로 등록한 `ComposerPill`은 소스가 일치하는 첨부만 센다. 목록은 SDK ScrollView를 쓰며 넓은 화면에서는 자체 헤더를, 좁은 화면에서는 호스트 바텀시트 헤더만 쓴다. 목록은 호스트별 버전 스냅샷을 구독해 캐시 복원이나 공유 store 교체 시 원문과 이동 버튼을 갱신한다. 마지막 삭제는 에이전트별로 5초간 보관한다. 검색 인용과 앵커 없는 번호 인용도 삭제 전 순서에 따라 복원하며 편집 중이던 코멘트를 보존한다. 첨부와 되돌리기가 모두 없으면 목록을 닫고 알약을 숨긴다.
+- 번호 인용은 Range 없이 편집한다. 로컬 앵커가 없는 초안은 전송 본문의 코멘트만 바꾼다. 웹에서는 조합 중이 아닌 단독 Enter로 저장한다. X는 인라인 편집을 취소하고 Esc는 호스트가 처리한다. 검색 인용은 편집과 이동을 제공하지 않는다.
+- `addAction`과 `addKeybinding`으로 Mod+Shift+L(코멘트)과 Mod+Alt+L(즉시 인용)을 등록한다. 같은 에이전트의 단일 답변 선택만 받고 편집 중에는 무시한다. 명령 센터에는 등록하지 않는다.
+- 칩은 전체 부제 또는 본문 접근성 라벨에서 번역된 소스 제목과 식별자를 확인한 뒤 첨부와 대조한다. 중복 제목은 원문 또는 호스트가 만든 완전한 표시 제목으로만 비교한다. 포털에서 채팅이 여럿이면 이동하지 않는다. 보낸 칩은 메시지에 연결된 번호와 제목이 일치할 때만 클릭 전파를 중지한다.
 
 ### 하이라이트와 번호 배지
 
@@ -200,7 +204,7 @@ Comment:
 
 ### 첨부 메뉴 검색 선택기
 
-- 데스크톱 클라이언트는 키보드 포커스(`document.activeElement`)가 있는 pane을 우선하고 그다음 보이는 탭에서 자기 호스트 소속 `agentId`를 찾아 변경 시 `annotate.report-focus` RPC를 보낸다.
+- 데스크톱 클라이언트는 키보드 포커스(`document.activeElement`)가 있는 pane을 우선하고 그다음 보이는 탭에서 자기 호스트 소속 `agentId`를 찾아 변경 시와 같은 탭 유지 중 4분마다 `annotate.report-focus` RPC를 보낸다.
 - 서버의 `annotate.search` 핸들러는 최근 갱신된 에이전트 목록을 조회하고, 5분 TTL 내의 포커스 힌트 에이전트를 맨 앞에 둔다.
 - 검색어가 비어 있으면 후보 채팅을 하나씩 순차 조회(`limit: 60`)해 문단이 있는 첫 채팅에서 멈춘다. 첫 채팅의 최근 60개 항목에 문단이 없으면 다른 채팅으로 넘어가기 전에 `limit: 200`으로 한 번 더 조회한다.
 - 검색어가 있으면 모든 후보 채팅의 타임라인을 병렬로 조회(`direction: "tail", limit: 200, projection: "projected"`)해 assistant 메시지에서 `<paseo-...>` 마크업을 제거한 뒤 문단 단위로 나누고, 평문과 마크다운 원문 모두에 대소문자 구분 없이 매칭해 최대 20개를 반환한다.

@@ -3,7 +3,7 @@
  * runs under `node --test`.
  */
 
-import { parseSubtitle } from "./preview-plan.ts";
+import { matchesDisplayedTitle, parseOpenLabel, parseSubtitle } from "./preview-plan.ts";
 
 /** The visible rows' list positions. */
 export interface MountedRange {
@@ -44,21 +44,18 @@ export function atEdge(top: number, scrollHeight: number, clientHeight: number, 
   return direction === -1 ? top <= 1 : top >= scrollHeight - clientHeight - 1;
 }
 
-/** The chip's number, read from its accessibility label ("Open Annotation 3", "인용 3 열기"). */
-export function chipNumber(label: string, sourceTitle: string): number | null {
-  const title = sourceTitle.trim();
-  if (!title) return null;
-  const escaped = title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = new RegExp(`(?:^|\\s)${escaped}\\s+(\\d+)(?!\\d)`).exec(label);
-  if (!match) return null;
-  const value = Number(match[1]);
-  return Number.isInteger(value) && value > 0 ? value : null;
-}
-
 /** What a chip shows: its title and its subtitle ("Annotation 3", "Annotation ¶"). */
 export interface ChipLabel {
   title: string;
   subtitle: string;
+  openLabel?: string;
+}
+
+export function chipSource(label: ChipLabel, titles: readonly string[]) {
+  const full = parseSubtitle(label.subtitle, titles);
+  const open = parseOpenLabel(label.openLabel ?? "", titles);
+  if (full) return open && full.identifier !== open.identifier ? null : full;
+  return open && label.subtitle.trim() === open.identifier ? open : null;
 }
 
 /** One of this plugin's attachments in a composer, as far as a chip shows it. */
@@ -80,8 +77,8 @@ export function isOwnChip(
   attachments: readonly OwnAttachment[] | null,
 ): boolean {
   if (!label || !attachments) return false;
-  const parsed = parseSubtitle(label.subtitle, titles);
+  const parsed = chipSource(label, titles);
   if (!parsed) return false;
   const title = label.title.trim();
-  return attachments.some((item) => item.identifier === parsed.identifier && item.title.trim() === title);
+  return attachments.some((item) => item.identifier === parsed.identifier && matchesDisplayedTitle(item.title, title, [parsed.title + " " + parsed.identifier]));
 }

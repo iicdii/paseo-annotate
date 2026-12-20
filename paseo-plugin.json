@@ -8,7 +8,7 @@
     "assets/screenshots/en-5-edit.png"
   ],
   "requirements": {
-    "paseo": ">=0.18.2"
+    "paseo": ">=0.22.0"
   },
   "name": "Annotate",
   "description": "Select text in an agent reply, add an optional comment, and attach it to your next message as a chip",

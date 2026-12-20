@@ -5,6 +5,8 @@
  */
 
 const en = {
+  list: { close: "Close", cancel: "Cancel", jump: "Jump to passage" },
+  quote: { comment: "Comment on selected text", quick: "Quote selected text without a comment" },
   source: {
     title: "Annotation",
     pickerTitle: "Attach a passage from earlier replies",
@@ -27,6 +29,7 @@ const en = {
   },
   toast: {
     deleted: "Annotation {{number}} deleted",
+    deletedItem: "Annotation deleted",
     undo: "Undo",
   },
   errors: {
@@ -38,6 +41,8 @@ const en = {
 type Shape<T> = { readonly [K in keyof T]: T[K] extends string ? string : Shape<T[K]> };
 
 const ko: Shape<typeof en> = {
+  list: { close: "닫기", cancel: "취소", jump: "원문 이동" },
+  quote: { comment: "선택한 텍스트에 코멘트 달기", quick: "선택한 텍스트를 코멘트 없이 인용" },
   source: {
     title: "인용",
     pickerTitle: "이전 답변에서 문단 첨부",
@@ -60,6 +65,7 @@ const ko: Shape<typeof en> = {
   },
   toast: {
     deleted: "인용 {{number}}번을 지웠습니다",
+    deletedItem: "인용을 지웠습니다",
     undo: "되돌리기",
   },
   errors: {
@@ -69,6 +75,8 @@ const ko: Shape<typeof en> = {
 };
 
 const ja: Shape<typeof en> = {
+  list: { close: "閉じる", cancel: "キャンセル", jump: "引用元へ移動" },
+  quote: { comment: "選択したテキストにコメントする", quick: "選択したテキストをコメントなしで引用" },
   source: {
     title: "注釈",
     pickerTitle: "以前の返信から段落を添付",
@@ -91,6 +99,7 @@ const ja: Shape<typeof en> = {
   },
   toast: {
     deleted: "注釈 {{number}} を削除しました",
+    deletedItem: "注釈を削除しました",
     undo: "元に戻す",
   },
   errors: {
@@ -100,6 +109,8 @@ const ja: Shape<typeof en> = {
 };
 
 const zhCN: Shape<typeof en> = {
+  list: { close: "关闭", cancel: "取消", jump: "跳转到原文" },
+  quote: { comment: "为所选文本添加评论", quick: "直接引用所选文本" },
   source: {
     title: "批注",
     pickerTitle: "从之前的回复中附加段落",
@@ -122,6 +133,7 @@ const zhCN: Shape<typeof en> = {
   },
   toast: {
     deleted: "已删除批注 {{number}}",
+    deletedItem: "已删除批注",
     undo: "撤销",
   },
   errors: {
@@ -131,6 +143,8 @@ const zhCN: Shape<typeof en> = {
 };
 
 const es: Shape<typeof en> = {
+  list: { close: "Cerrar", cancel: "Cancelar", jump: "Ir al fragmento" },
+  quote: { comment: "Comentar el texto seleccionado", quick: "Citar el texto seleccionado sin comentario" },
   source: {
     title: "Anotación",
     pickerTitle: "Adjuntar un pasaje de respuestas anteriores",
@@ -153,6 +167,7 @@ const es: Shape<typeof en> = {
   },
   toast: {
     deleted: "Anotación {{number}} eliminada",
+    deletedItem: "Anotación eliminada",
     undo: "Deshacer",
   },
   errors: {
@@ -162,6 +177,8 @@ const es: Shape<typeof en> = {
 };
 
 const fr: Shape<typeof en> = {
+  list: { close: "Fermer", cancel: "Annuler", jump: "Voir le passage" },
+  quote: { comment: "Commenter le texte sélectionné", quick: "Citer le texte sélectionné sans commentaire" },
   source: {
     title: "Annotation",
     pickerTitle: "Joindre un passage des réponses précédentes",
@@ -184,6 +201,7 @@ const fr: Shape<typeof en> = {
   },
   toast: {
     deleted: "Annotation {{number}} supprimée",
+    deletedItem: "Annotation supprimée",
     undo: "Annuler",
   },
   errors: {
@@ -193,6 +211,8 @@ const fr: Shape<typeof en> = {
 };
 
 const ptBR: Shape<typeof en> = {
+  list: { close: "Fechar", cancel: "Cancelar", jump: "Ir para o trecho" },
+  quote: { comment: "Comentar o texto selecionado", quick: "Citar o texto selecionado sem comentário" },
   source: {
     title: "Anotação",
     pickerTitle: "Anexar um trecho de respostas anteriores",
@@ -215,6 +235,7 @@ const ptBR: Shape<typeof en> = {
   },
   toast: {
     deleted: "Anotação {{number}} excluída",
+    deletedItem: "Anotação excluída",
     undo: "Desfazer",
   },
   errors: {
@@ -224,6 +245,8 @@ const ptBR: Shape<typeof en> = {
 };
 
 const ru: Shape<typeof en> = {
+  list: { close: "Закрыть", cancel: "Отмена", jump: "Перейти к отрывку" },
+  quote: { comment: "Комментировать выделенный текст", quick: "Цитировать выделенный текст без комментария" },
   source: {
     title: "Аннотация",
     pickerTitle: "Прикрепить фрагмент из прошлых ответов",
@@ -246,6 +269,7 @@ const ru: Shape<typeof en> = {
   },
   toast: {
     deleted: "Аннотация {{number}} удалена",
+    deletedItem: "Аннотация удалена",
     undo: "Отменить",
   },
   errors: {
@@ -255,6 +279,8 @@ const ru: Shape<typeof en> = {
 };
 
 const ar: Shape<typeof en> = {
+  list: { close: "إغلاق", cancel: "إلغاء", jump: "الانتقال إلى النص الأصلي" },
+  quote: { comment: "التعليق على النص المحدد", quick: "اقتباس النص المحدد دون تعليق" },
   source: {
     title: "تعليق توضيحي",
     pickerTitle: "إرفاق مقطع من الردود السابقة",
@@ -277,6 +303,7 @@ const ar: Shape<typeof en> = {
   },
   toast: {
     deleted: "تم حذف التعليق التوضيحي {{number}}",
+    deletedItem: "تم حذف التعليق التوضيحي",
     undo: "تراجع",
   },
   errors: {

@@ -139,3 +139,26 @@ test("ignores broken storage", () => {
   storage.data.set(SENT_KEY, JSON.stringify({ entries: { x: { annotation: { id: "x" }, removedAt: 1 } }, bindings: { bad: 1 } }));
   assert.deepEqual(new SentHistory(storage, titleOf, () => 1).lookup("a", "m"), []);
 });
+
+test("compact cards bind duplicate titles independently of other sources", () => {
+  const sent = new SentHistory(null, titleOf, () => 100);
+  sent.record([make("x", 1, "same"), make("y", 2, "same")]);
+  const cards = [{ number: 1, title: "Issue" }, { number: 1, title: "same · 인용 1" },
+    { number: 2, title: "same · 인용 2" }];
+  assert.deepEqual(sent.bind("a", "m", cards, 100, true)?.map(item => item.id), ["x", "y"]);
+  assert.equal(sent.lookup("a", "m")[1]?.number, 2);
+});
+
+test("idle sync expires unbound entries on disk at 60 seconds without another record", () => {
+  let now = 100;
+  const storage = memory();
+  const sent = new SentHistory(storage, titleOf, () => now);
+  sent.record([make("x", 1, "quote")]);
+  now += 59999;
+  sent.expire();
+  assert.ok(JSON.parse(storage.getItem(SENT_KEY)!).entries.x);
+  now++;
+  sent.expire();
+  assert.deepEqual(JSON.parse(storage.getItem(SENT_KEY)!).entries, {});
+  assert.equal(sent.bind("a", "m", [{ number: 1, title: "quote" }], 100), null);
+});

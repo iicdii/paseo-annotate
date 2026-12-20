@@ -113,3 +113,28 @@ export function identifierNumber(identifier: string): number | null {
   const value = Number(identifier);
   return Number.isSafeInteger(value) && value > 0 ? value : null;
 }
+
+/** The action verb may precede or follow the localized source and identifier. */
+export function parseOpenLabel(label: string, titles: readonly string[]) {
+  // In Paseo's Japanese locale the verb directly follows the identifier.
+  const normalized = label.replace(/\s+/g, " ").trim();
+  const text = normalized.replace(/(?:\u3092\u958b\u304f| 열기)$/, "");
+  const match = /(?:^|\s)(¶|\d+)$/.exec(text);
+  if (!match) return null;
+  const prefix = text.slice(0, match.index);
+  // A trailing verb already accounts for the action. Keep the entire source name.
+  const space = prefix.indexOf(" ");
+  const title = titles.find(value => value.trim() &&
+    (prefix === value || (text === normalized && space > 0 && prefix.slice(space + 1) === value)));
+  if (title) return { title, identifier: match[1]! };
+  return null;
+}
+
+/** Compare complete host-generated names, preserving punctuation in the quote. */
+export function matchesDisplayedTitle(original: string, displayed: string, details: readonly string[]): boolean {
+  const clean = (value: string) => value.replace(/\s+/g, " ").trim();
+  const title = clean(original);
+  const name = clean(displayed);
+  return !!title && (name === title || details.some((detail) =>
+    name === (detail.includes(title) ? detail : title + " · " + detail)));
+}

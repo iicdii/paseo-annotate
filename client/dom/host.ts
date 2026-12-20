@@ -3,7 +3,7 @@
  * for chat text selection, so these selectors are the contract; when a Paseo
  * release renames one, this file is the place to fix.
  *
- * Checked against Paseo 0.18.2 (desktop, Electron 44). The plugin row and
+ * Compact attachment selectors checked against Paseo 0.22.1. The plugin row and
  * Markdown root selectors were checked against Paseo 0.21.3 (desktop); where
  * they are absent, only `assistant-message` bodies count, as before.
  *
@@ -47,15 +47,18 @@ const MARKDOWN_IGNORE = '[data-paseo-markdown-ignore="true"]';
 const PANE = '[data-testid^="workspace-pane-"]';
 const ACTIVE_AGENT_TAB = '[data-testid^="workspace-tab-agent_"][aria-selected="true"]';
 const AGENT_TAB_PREFIX = "workspace-tab-agent_";
-/** The open button of a plugin attachment chip above the message box. Its X is a sibling. */
+const ATTACHMENT_TRAY = '[data-testid="composer-attachment-tray"]';
+const ATTACHMENT_SUMMARY = '[data-testid="attachment-summary"]';
+/** Wrapper around a plugin attachment body and its optional remove button. */
 export const PLUGIN_CHIP = '[data-testid="composer-plugin-resource-attachment-pill"]';
-/** The row of attachment chips above the message box (a wrapping flex row, one child per chip). */
-export const ATTACHMENT_TRAY = '[data-testid="composer-attachment-tray"]';
 /** A sent user message, inside its chat row. Its attachments render as cards with a title and a subtitle. */
 export const USER_MESSAGE = '[data-testid="user-message"]';
 const BUTTON = 'button, [role="button"]';
 /** The virtualized list's position of a row. */
-export const ROW_INDEX_ATTRIBUTE = "data-index";
+const ROW_INDEX_ATTRIBUTE = "data-index";
+export function indexedRows(scroller: any): any[] {
+  return Array.from(scroller.querySelectorAll("[" + ROW_INDEX_ATTRIBUTE + "]"));
+}
 /** Markdown serialization hints on rendered assistant messages. */
 const MARKDOWN_TAG_ATTRIBUTE = "data-paseo-markdown-tag";
 const CODE_BLOCK = '[data-paseo-markdown-tag="pre"]';
@@ -200,10 +203,6 @@ function agentIdOf(tab: any | null): string | null {
 
 // ---------------------------------------------------------------------------
 // Attachment chips and the cards of sent messages.
-//
-// Both render Paseo's attachment label: an icon, then a column of two one-line
-// texts, the title and the subtitle ("Annotation 3"). The subtitle is how a
-// card of this plugin is told apart; it carries no id.
 
 /** Title and subtitle texts of an attachment label. */
 export interface AttachmentLabelText {
@@ -218,22 +217,51 @@ export interface SentAttachmentCard {
   subtitle: string;
 }
 
-/** The plugin chip under `node`, if any. Its X is not part of it. */
+/** Escape a double-quoted CSS attribute value. Terminate hex escapes before any following digit. */
+function esc(value: string): string {
+  return value.replace(/["\\\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, (char) =>
+    char === '"' || char === "\\" ? "\\" + char : "\\" + char.charCodeAt(0).toString(16) + " ");
+}
+
+/** Paseo 0.22.1 renders cluster, count, kinds and chevron as direct children. */
+export function summaryKindsCss(agentIds: readonly string[], sentMessageIds: readonly string[]): string {
+  const kinds = `${ATTACHMENT_SUMMARY} > :nth-child(3)`;
+  const selectors = [
+    ...agentIds.map(id =>
+      `${PANE}:has([data-testid="${AGENT_TAB_PREFIX}${esc(id)}"][aria-selected="true"]) ${ATTACHMENT_TRAY} ${kinds}`),
+    ...sentMessageIds.map(id => `[${MESSAGE_ID_ATTRIBUTE}="${esc(id)}"] ${USER_MESSAGE} ${kinds}`),
+  ];
+  return selectors.length ? selectors.join(",\n") + " { display: none !important; }" : "";
+}
+
+/** The plugin chip under `node`, if any. */
 export function pluginChipOf(node: any): any | null {
   return elementOf(node)?.closest(PLUGIN_CHIP) ?? null;
 }
 
-/** True over a plugin chip's X button, a sibling of the chip in the same wrapper. */
+export function pluginChipBodyOf(chip: any): any | null {
+  return chip?.querySelector(BUTTON) ?? null;
+}
+
+export function pluginChipOpenLabel(chip: any): string {
+  return pluginChipBodyOf(chip)?.getAttribute("aria-label") ?? "";
+}
+
 export function isPluginChipRemove(node: any): boolean {
   const button = elementOf(node)?.closest(BUTTON);
-  if (!button || button.matches(PLUGIN_CHIP)) return false;
-  const wrapper = button.parentElement;
-  return Boolean(wrapper && Array.from(wrapper.children).some((child: any) => child !== button && child.matches(PLUGIN_CHIP)));
+  const chip = pluginChipOf(button);
+  return Boolean(chip && button !== pluginChipBodyOf(chip));
+}
+
+export function scrollForAgent(agentId: string): any | null {
+  const chats = (Array.from(document.querySelectorAll(CHAT_SCROLL)) as any[])
+    .filter((chat) => isVisible(chat) && agentIdFor(chat) === agentId);
+  return chats.length === 1 ? chats[0] : null;
 }
 
 /** The title and subtitle inside a chip or card, read as its last two leaf texts. */
 export function attachmentLabelOf(container: any): AttachmentLabelText | null {
-  const texts = leafTexts(container);
+  const texts = leafTexts(pluginChipBodyOf(container) ?? container);
   if (texts.length < 2) return null;
   const subtitle = texts[texts.length - 1]!;
   const title = texts[texts.length - 2]!;
@@ -252,23 +280,24 @@ export function sentMessageRows(): Array<{ row: any; messageId: string; index: n
   return rows;
 }
 
-/**
- * The attachment cards of a sent message whose subtitle `accepts`. A card is
- * the frame around the label: the subtitle's column, its label body, then the
- * bordered frame.
- */
-export function sentAttachmentCards(row: any, accepts: (subtitle: string) => boolean): SentAttachmentCard[] {
+/** A collapsed line keeps its chips for measurement. Only binding may read those. */
+export function sentAttachmentCards(
+  row: any,
+  accepts: (subtitle: string) => boolean,
+  { includeHidden = false }: { includeHidden?: boolean } = {},
+): SentAttachmentCard[] {
   const message = row.matches?.(USER_MESSAGE) ? row : row.querySelector(USER_MESSAGE);
   if (!message) return [];
   const cards: SentAttachmentCard[] = [];
-  for (const subtitle of leafTexts(message)) {
-    const text = subtitle.textContent.trim();
-    if (!accepts(text)) continue;
-    const column = subtitle.parentElement;
-    const title = subtitle.previousElementSibling;
-    const card = column?.parentElement?.parentElement;
-    if (!column || !title || !card || !message.contains(card) || card === message) continue;
-    cards.push({ card, title: title.textContent.trim(), subtitle: text });
+  for (const line of message.querySelectorAll('[data-testid="attachment-line"]')) {
+    for (const button of line.querySelectorAll(BUTTON)) {
+      if (button.closest(ATTACHMENT_SUMMARY)) continue;
+      if (!includeHidden && (button.closest('[aria-hidden="true"]') ||
+          !isVisible(button) || window.getComputedStyle(button).visibility === "hidden")) continue;
+      const card = button.parentElement;
+      const label = attachmentLabelOf(button);
+      if (card && card !== line && label && accepts(label.subtitle)) cards.push({ card, ...label });
+    }
   }
   return cards;
 }
@@ -285,13 +314,6 @@ export function sentCardOf(
   if (!message || !row || !messageId) return null;
   const card = sentAttachmentCards(message, accepts).find((item) => item.card.contains(element));
   return card ? { card, row, messageId } : null;
-}
-
-/** Attachment trays on screen, each with its plugin chips. */
-export function attachmentTrays(): Array<{ tray: any; chips: any[] }> {
-  return (Array.from(document.querySelectorAll(ATTACHMENT_TRAY)) as any[])
-    .filter(isVisible)
-    .map((tray) => ({ tray, chips: Array.from(tray.querySelectorAll(PLUGIN_CHIP)) as any[] }));
 }
 
 /** Elements with text and no child elements, in document order. */

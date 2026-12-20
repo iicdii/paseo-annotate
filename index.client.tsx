@@ -1,13 +1,30 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
+import { createPill } from "./client/composer-pill";
+import { messages } from "./client/i18n";
 import { installAnnotations } from "./client/runtime";
 import { annotationSource } from "./client/source";
 
 export default function contribute(client: PluginClientContext) {
   const removeSource = client.addAttachmentSource(annotationSource);
-  // Text selection, highlights and badges need the DOM: desktop and web only.
-  const removeAnnotations = installAnnotations(client);
+  const runtime = installAnnotations(client);
+  const { AnnotationsPill, dispose } = createPill(client, runtime);
+  const removePill = client.addComposerPillItem({
+    id: "annotations", title: messages.message("source.title"), Component: AnnotationsPill,
+  });
+  const shortcuts = [
+    ["quote.comment", "Mod+Shift+L", runtime.comment],
+    ["quote.quick", "Mod+Alt+L", runtime.quick],
+  ] as const;
+  const removers = shortcuts.flatMap(([id, combo, run]) => [
+    client.addAction({ id, title: messages.message(id), context: "agent", icon: "Quote",
+      run: ({ agent }) => run(agent.id) }),
+    client.addKeybinding({ action: id, combo }),
+  ]);
   return () => {
-    removeAnnotations();
+    for (const remove of removers.reverse()) remove();
+    removePill();
+    dispose();
+    runtime.dispose();
     removeSource();
   };
 }

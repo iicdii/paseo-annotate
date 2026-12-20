@@ -48,7 +48,7 @@ See [OVERVIEW.md](OVERVIEW.md) for what it does, what the agent receives, and th
 
 ## Install
 
-Requires Paseo 0.18.2 or later. Enable plugins under **Settings → Plugins**, then install from the Paseo plugin registry:
+Requires Paseo 0.22.0 or later. Enable plugins under **Settings → Plugins**, then install from the Paseo plugin registry:
 
 ```bash
 paseo plugin add iicdii/annotate
@@ -62,11 +62,15 @@ paseo plugin install npm:paseo-annotate
 
 ## Keys
 
+On desktop and web, Mod means Cmd on macOS and Ctrl elsewhere. Rebind the selection shortcuts in Settings → Shortcuts.
+
 | Where                 | Key                       | Effect                        |
 | --------------------- | ------------------------- | ----------------------------- |
+| Selected reply text | Mod+Shift+L | Open the comment card |
+| Selected reply text | Mod+Alt+L | Quote immediately without a comment |
 | Comment field         | Enter                     | Add the chip or save the edit |
 | Comment field         | Shift+Enter               | New line                      |
-| Comment field (edit)  | Cmd+Backspace / Ctrl+Backspace | Delete the annotation    |
+| Badge editor  | Cmd+Backspace / Ctrl+Backspace | Delete the annotation    |
 | Comment field         | Esc                       | Cancel                        |
 
 ## How it works
@@ -75,7 +79,7 @@ paseo plugin install npm:paseo-annotate
 - Hovering a chip in the message box, or a quote card on a sent message from the current session, shows a preview card with the full passage and comment. You can move the pointer into the card to scroll or copy long quotes.
 - Clicking a chip or a sent quote card scrolls the chat back to the quoted passage and briefly flashes its highlight, even when the virtualized list has unmounted that reply.
 - Clicking a number badge in the reply opens a compact comment editor to add, change, or clear the comment, or delete the annotation right away with an Undo toast that restores its comment and original chip position.
-- Once five or more annotation chips sit in the message box, the attachment tray caps itself at two scrollable rows so large batches of quotes do not cover the chat.
+- Open **Annotation N** above the composer to review numbered and search (¶) quotes in attachment order. Edit numbered comments or jump to their source. Undo the latest list deletion within five seconds. Search and the list work on iOS and Android too. Selection and jumps require desktop or web.
 - When a quoted passage is short or repeats in the same reply, the text sent to the agent automatically adds the nearest section heading and a short surrounding snippet (while keeping chips concise) so the agent knows which occurrence you meant.
 - Highlights use the CSS Custom Highlight API, and badges sit in an overlay of their own, so the plugin never edits the chat's DOM. When the virtualized chat list re-renders a reply, the passage is found again from its text and surrounding context.
 - The selection bar and comment field read Paseo's markup. Every selector the plugin relies on is in [`client/dom/host.ts`](client/dom/host.ts).

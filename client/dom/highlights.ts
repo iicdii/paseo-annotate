@@ -135,6 +135,7 @@ export function installHighlights(
   let draft: any | null = null;
   let activeId: string | null = null;
   let flashTimer = 0;
+  let flashedLive = false;
   let flashedId: string | null = null;
   let frame = 0;
   let observer: any | null = null;
@@ -248,7 +249,7 @@ export function installHighlights(
     frame = 0;
     const annotations = store.list();
     const live = new Set(annotations.map((item) => item.id));
-    if (flashedId && !live.has(flashedId) && supported) {
+    if (flashedLive && flashedId && !live.has(flashedId) && supported) {
       // The chip was removed mid-flash.
       window.CSS.highlights.delete(flashName);
       window.clearTimeout(flashTimer);
@@ -401,6 +402,7 @@ export function installHighlights(
       if (!range) return;
       window.CSS.highlights.set(flashName, new Highlight(range));
       flashedId = annotation.id;
+      flashedLive = !!store.get(annotation.id);
       window.clearTimeout(flashTimer);
       flashTimer = window.setTimeout(() => {
         window.CSS.highlights.delete(flashName);

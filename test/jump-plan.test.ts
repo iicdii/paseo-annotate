@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { atEdge, chipNumber, estimateTop, isOwnChip, nextDirection } from "../client/jump-plan.ts";
+import { atEdge, chipSource, estimateTop, isOwnChip, nextDirection } from "../client/jump-plan.ts";
 import { resources } from "../client/i18n-resources.ts";
 
 const TITLES = [...new Set(Object.values(resources).map((resource) => resource.source.title))];
@@ -28,17 +28,24 @@ test("knows the real ends of the list", () => {
   assert.equal(atEdge(4000, 5000, 500, 1), false);
 });
 
-test("reads the number from chip labels in any word order", () => {
-  assert.equal(chipNumber("Open Annotation 3", "Annotation"), 3);
-  assert.equal(chipNumber("인용 12 열기", "인용"), 12);
-  assert.equal(chipNumber("Abrir Anotación 2", "Anotación"), 2);
+test("chipSource reads expanded labels and rejects conflicting identifiers", () => {
+  const label = { title: "quote", subtitle: "Annotation 3" };
+  const source = { title: "Annotation", identifier: "3" };
+  assert.deepEqual(chipSource(label, TITLES), source);
+  assert.deepEqual(chipSource({ ...label, openLabel: "Open Annotation 3" }, TITLES), source);
+  assert.equal(chipSource({ ...label, openLabel: "Open Annotation 2" }, TITLES), null);
+  assert.equal(chipSource({ ...label, openLabel: "인용 ¶ 열기" }, TITLES), null);
 });
 
-test("ignores other chips", () => {
-  assert.equal(chipNumber("Open Annotation ¶", "Annotation"), null);
-  assert.equal(chipNumber("Open issue 3", "Annotation"), null);
-  assert.equal(chipNumber("Open MyAnnotation 3", "Annotation"), null);
-  assert.equal(chipNumber("Open issue 3", ""), null);
+test("chipSource requires a matching localized action for an inline identifier", () => {
+  const label = { title: "quote", subtitle: "3" };
+  assert.deepEqual(chipSource({ ...label, openLabel: "Open Annotation 3" }, TITLES),
+    { title: "Annotation", identifier: "3" });
+  assert.equal(chipSource({ ...label, openLabel: "Open Annotation 2" }, TITLES), null);
+  assert.equal(chipSource(label, TITLES), null);
+  assert.equal(chipSource({ ...label, openLabel: "Open issue 3" }, TITLES), null);
+  assert.equal(chipSource({ ...label, openLabel: "Open MyAnnotation 3" }, TITLES), null);
+  assert.equal(chipSource({ ...label, openLabel: "Open Annotation 3" }, []), null);
 });
 
 test("isOwnChip stops this plugin's numbered and picker chips that the composer holds", () => {

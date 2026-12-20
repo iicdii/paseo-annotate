@@ -1,3 +1,5 @@
+import { matchesDisplayedTitle } from "./preview-plan.ts";
+import { resources } from "./i18n-resources.ts";
 import type { QuoteContext } from "../shared/format";
 import type { Anchor } from "./anchor";
 
@@ -349,6 +351,8 @@ interface State {
 export const SENT_KEY = "paseo-annotate:sent:v1";
 /** How far apart a chip leaving the composer and its message appearing may be. */
 export const BIND_WINDOW_MS = 5_000;
+export const SOURCE_TITLES = [...new Set(Object.values(resources).map((resource) => resource.source.title))];
+
 /** Chips that never matched a message (removed with X) are dropped after this. */
 const UNBOUND_TTL_MS = 60_000;
 // TTL_MS and MAX_ENTRIES: the same policy as the annotation cache above.
@@ -369,6 +373,12 @@ export class SentHistory {
     this.now = now;
   }
 
+  expire(): void {
+    const state = this.read();
+    const next = this.prune(state);
+    if (Object.keys(next.entries).length !== Object.keys(state.entries).length) this.write(next);
+  }
+
   /** Chips that just left the composer, by X or by sending. */
   record(annotations: readonly Annotation[]): void {
     if (annotations.length === 0) return;
@@ -384,12 +394,12 @@ export class SentHistory {
 
   /**
    * Pins a sent message's cards to the chips that left the composer around
-   * `seenAt`, when the message first appeared. Every card must match an entry
+   * `seenAt`, when the message first appeared. In a mixed line skip unrelated numeric chips. Otherwise every card must match an entry
    * of the same agent with the same number and title that no other message
    * took; when several do, the one closest in time wins. Returns the bound
    * annotations, or null when the cards do not match (yet).
    */
-  bind(agentId: string, messageId: string, cards: readonly SentCard[], seenAt: number): Annotation[] | null {
+  bind(agentId: string, messageId: string, cards: readonly SentCard[], seenAt: number, mixed = false): Annotation[] | null {
     const state = this.read();
     const existing = state.bindings[key(agentId, messageId)];
     if (existing) return this.resolve(state, existing);
@@ -398,18 +408,21 @@ export class SentHistory {
     for (const binding of Object.values(state.bindings)) for (const id of binding.ids) taken.add(id);
     const picked: string[] = [];
     for (const card of cards) {
+      const details = SOURCE_TITLES.map((source) => source + " " + card.number);
       let best: SentEntry | null = null;
       for (const entry of Object.values(state.entries)) {
         const item = entry.annotation;
         if (item.agentId !== agentId || item.number !== card.number) continue;
         if (taken.has(item.id) || picked.includes(item.id)) continue;
         if (Math.abs(entry.removedAt - seenAt) > BIND_WINDOW_MS) continue;
-        if (collapse(this.titleOf(item)) !== collapse(card.title)) continue;
+        if (!matchesDisplayedTitle(this.titleOf(item), card.title, details)) continue;
         if (!best || Math.abs(entry.removedAt - seenAt) < Math.abs(best.removedAt - seenAt)) best = entry;
       }
+      if (!best && mixed) continue;
       if (!best) return null;
       picked.push(best.annotation.id);
     }
+    if (!picked.length) return null;
     const binding: Binding = { agentId, messageId, ids: picked, boundAt: this.now() };
     state.bindings[key(agentId, messageId)] = binding;
     this.write(state);
@@ -457,6 +470,7 @@ export class SentHistory {
       // Unreadable storage: start empty.
     }
     this.state = this.prune(state);
+    if (Object.keys(state.entries).length !== Object.keys(this.state.entries).length) this.write(this.state);
     return this.state;
   }
 
@@ -467,7 +481,7 @@ export class SentHistory {
     for (const binding of Object.values(state.bindings)) for (const id of binding.ids) bound.add(id);
     const kept = Object.values(state.entries)
       .filter((entry) => entry.removedAt >= now - TTL_MS)
-      .filter((entry) => bound.has(entry.annotation.id) || entry.removedAt >= now - UNBOUND_TTL_MS)
+      .filter((entry) => bound.has(entry.annotation.id) || entry.removedAt > now - UNBOUND_TTL_MS)
       .sort((a, b) => b.removedAt - a.removedAt)
       .slice(0, MAX_ENTRIES);
     const entries = Object.fromEntries(kept.map((entry) => [entry.annotation.id, entry]));
@@ -492,8 +506,4 @@ export class SentHistory {
 
 function key(agentId: string, messageId: string): string {
   return `${agentId}\n${messageId}`;
-}
-
-function collapse(text: string): string {
-  return text.replace(/\s+/g, " ").trim();
 }
