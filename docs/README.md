@@ -46,6 +46,7 @@
 | [ADR-016](adr/ADR-016-about-blank-chip-url-and-click-guard.md) | 칩 URL을 `about:blank`로 바꾸고 이 플러그인 칩의 `click` 전파를 차단 | 승인됨 | 2026-12-14 |
 | [ADR-017](adr/ADR-017-timeline-plugin-rows-and-multi-root-anchoring.md) | 타임라인 변환 플러그인 행의 답변 본문 인식과 복수 루트 재앵커링 | 승인됨 | 2026-12-15 |
 | [ADR-018](adr/ADR-018-paseo-022-compact-attachments-and-composer-pill.md) | Paseo 0.22 첨부와 공식 인용 목록 | 승인됨 | 2026-12-20 |
+| [ADR-019](adr/ADR-019-rpc-permissions-session-focus-and-paged-search.md) | RPC 권한 선언, 세션별 포커스 힌트, 페이지 단위 검색 | 승인됨 | 2026-12-30 |
 
 ## CIR 목록
 
@@ -59,3 +60,4 @@
 | [CIR-006](cir/CIR-006-chip-click-without-external-protocol-prompt.md) | 인용 칩 클릭 시 외부 프로토콜 허용 창 제거 | 2026-12-14 |
 | [CIR-007](cir/CIR-007-timeline-plugin-row-quotes.md) | 타임라인 변환 플러그인이 대체한 답변의 인용 지원 | 2026-12-15 |
 | [CIR-008](cir/CIR-008-paseo-022-compatibility-composer-pill-and-shortcuts.md) | 인용 칩 호환성 복구와 인용 목록, 선택 단축키 | 2026-12-20 |
+| [CIR-009](cir/CIR-009-paseo-023-compatibility-and-paged-search.md) | Paseo 0.23 호환과 페이지 단위 검색 | 2026-12-30 |

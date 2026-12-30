@@ -1,5 +1,8 @@
 import { identifierNumber } from "../preview-plan";
-import { atEdge, chipSource, estimateTop, isOwnChip, nextDirection, type OwnAttachment } from "../jump-plan";
+import {
+  atEdge, chipSource, estimateTop, hintAfterMiss, isOwnChip, nextDirection, NO_HINT,
+  type JumpHint, type OwnAttachment,
+} from "../jump-plan";
 import type { Annotation } from "../store";
 import type { HighlightLayer } from "./highlights";
 import {
@@ -20,7 +23,8 @@ import {
  * opens. The X beside a chip is left alone. The chat list is
  * virtualized: when the reply is not mounted, the list is scrolled in steps
  * until it renders. The search goes one way to the end, then once the other
- * way. Any input from the user stops it.
+ * way, without the saved row position, which was wrong by then. Any input from
+ * the user stops it.
  */
 
 declare const document: any;
@@ -127,14 +131,17 @@ export function installJump(options: JumpOptions) {
   };
 
   const jump = async (annotation: Annotation, scroller: any, live: () => boolean) => {
-    const target = annotation.rowIndex;
     // A far row: land near it first instead of paging through the whole chat.
-    const estimate = estimateTop(target, mountedRange(scroller), scroller.scrollHeight, scroller.clientHeight);
+    let hint: JumpHint = {
+      target: annotation.rowIndex,
+      estimate: estimateTop(annotation.rowIndex, mountedRange(scroller), scroller.scrollHeight, scroller.clientHeight),
+      misses: 0,
+    };
     const land = async () => {
-      if (estimate === null) return;
+      if (hint.estimate === null) return;
       unpin(scroller);
       const before = mountedRange(scroller);
-      scroller.scrollTop = estimate;
+      scroller.scrollTop = hint.estimate;
       await rowsRendered(scroller, before, live, frame);
     };
     await land();
@@ -143,6 +150,12 @@ export function installJump(options: JumpOptions) {
     let previous: -1 | 1 | null = null;
     let share = STEP_SHARE;
     let pushedBack = 0;
+    // Without the hint this is a plain sweep, so it goes back to full steps.
+    const dropHint = () => {
+      hint = NO_HINT;
+      previous = null;
+      share = STEP_SHARE;
+    };
     for (let step = 0; step < MAX_STEPS && live(); step += 1) {
       const range = findReplies(annotation.messageId, annotation.agentId).length > 0 ? options.highlights.rangeFor(annotation) : null;
       if (range) {
@@ -151,7 +164,11 @@ export function installJump(options: JumpOptions) {
         if (live()) options.highlights.flash(annotation);
         return;
       }
-      const direction = nextDirection(target, mountedRange(scroller), sweep);
+      const mounted = mountedRange(scroller);
+      const next = hintAfterMiss(hint, mounted);
+      if (next !== hint && next === NO_HINT) dropHint();
+      else hint = next;
+      const direction = nextDirection(hint.target, mounted, sweep);
       // Overshot: close in with smaller steps rather than bouncing at full size.
       if (previous !== null && direction !== previous) share = Math.max(share / 2, MIN_STEP_SHARE);
       previous = direction;
@@ -159,6 +176,7 @@ export function installJump(options: JumpOptions) {
         if (turned) return; // searched both ways
         turned = true;
         sweep = direction === 1 ? -1 : 1;
+        dropHint();
         continue;
       }
       const before = scroller.scrollTop;

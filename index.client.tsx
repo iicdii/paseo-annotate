@@ -1,5 +1,6 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { createPill } from "./client/composer-pill";
+import { isWeb } from "./client/dom/host";
 import { messages } from "./client/i18n";
 import { installAnnotations } from "./client/runtime";
 import { annotationSource } from "./client/source";
@@ -11,10 +12,11 @@ export default function contribute(client: PluginClientContext) {
   const removePill = client.addComposerPillItem({
     id: "annotations", title: messages.message("source.title"), Component: AnnotationsPill,
   });
-  const shortcuts = [
+  // Both act on selected reply text, which only the DOM layers can read.
+  const shortcuts = isWeb() ? [
     ["quote.comment", "Mod+Shift+L", runtime.comment],
     ["quote.quick", "Mod+Alt+L", runtime.quick],
-  ] as const;
+  ] as const : [];
   const removers = shortcuts.flatMap(([id, combo, run]) => [
     client.addAction({ id, title: messages.message(id), context: "agent", icon: "Quote",
       run: ({ agent }) => run(agent.id) }),

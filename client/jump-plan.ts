@@ -22,10 +22,36 @@ export function estimateTop(
   scrollHeight: number,
   clientHeight: number,
 ): number | null {
-  if (target === null || !mounted || (target >= mounted.min && target <= mounted.max)) return null;
+  if (target === null || !mounted || isMounted(target, mounted)) return null;
   const rows = Math.max(mounted.max + 1, target + 1);
   const top = (target / rows) * scrollHeight - clientHeight / 2;
   return Math.max(0, Math.min(top, scrollHeight - clientHeight));
+}
+
+/** Whether the hinted row is among the mounted ones. */
+function isMounted(target: number, mounted: MountedRange): boolean {
+  return target >= mounted.min && target <= mounted.max;
+}
+
+/** What is left of the hint taken when the text was quoted. Loading earlier history renumbers rows. */
+export interface JumpHint {
+  target: number | null;
+  estimate: number | null;
+  /** How often the hinted row was mounted without the quoted reply in it. */
+  misses: number;
+}
+
+/** A hint that proved wrong. Nothing brings the old position back. */
+export const NO_HINT: JumpHint = { target: null, estimate: null, misses: 0 };
+
+/**
+ * The hint after a look at the mounted rows that did not find the reply. A row
+ * can be mounted a moment before its text, so the first miss is forgiven; after
+ * the second the hint is dropped, or the search would circle the wrong row.
+ */
+export function hintAfterMiss(hint: JumpHint, mounted: MountedRange | null): JumpHint {
+  if (hint.target === null || !mounted || !isMounted(hint.target, mounted)) return hint;
+  return hint.misses > 0 ? NO_HINT : { ...hint, misses: hint.misses + 1 };
 }
 
 /**

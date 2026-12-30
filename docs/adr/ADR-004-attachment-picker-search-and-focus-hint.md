@@ -6,7 +6,7 @@
 
 - 날짜: 2026-12-02
 - 정한 사람: 유지보수자
-- 관련: [ADR-001](ADR-001-attachment-chips-over-prompt-insertion.md), [ADR-002](ADR-002-monotonic-annotation-numbering.md), [CIR-001](../cir/CIR-001-initial-annotation-plugin.md)
+- 관련: [ADR-001](ADR-001-attachment-chips-over-prompt-insertion.md), [ADR-002](ADR-002-monotonic-annotation-numbering.md), [CIR-001](../cir/CIR-001-initial-annotation-plugin.md), [ADR-019](ADR-019-rpc-permissions-session-focus-and-paged-search.md)(힌트 저장 범위와 타임라인 조회 방식을 확장)
 
 ## 맥락
 

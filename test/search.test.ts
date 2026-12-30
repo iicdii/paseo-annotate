@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { registerHooks } from "node:module";
+import "./support/modules.ts";
 import { CHIP_URL } from "../shared/contracts.ts";
 import { withoutPaseoMarkup } from "../shared/paragraphs.ts";
 
@@ -10,18 +10,6 @@ test("Paseo notification markup is not reply text", () => {
 });
 
 test("search returns every picker item with CHIP_URL", async () => {
-  // `server/search.ts` imports siblings without the `.ts` extension, as the plugin bundler expects.
-  // Resolve those for this test only, so the real `search()` runs under `node --test`.
-  registerHooks({
-    resolve(specifier, context, nextResolve) {
-      try {
-        return nextResolve(specifier, context);
-      } catch (error) {
-        if (!specifier.startsWith(".") || specifier.endsWith(".ts")) throw error;
-        return nextResolve(`${specifier}.ts`, context);
-      }
-    },
-  });
   const { search } = await import("../server/search.ts");
   const replies: Record<string, string[]> = {
     a1: ["First reply paragraph.\n\nSecond reply paragraph."],

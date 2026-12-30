@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { atEdge, chipSource, estimateTop, isOwnChip, nextDirection } from "../client/jump-plan.ts";
+import { atEdge, chipSource, estimateTop, hintAfterMiss, isOwnChip, nextDirection, NO_HINT } from "../client/jump-plan.ts";
 import { resources } from "../client/i18n-resources.ts";
 
 const TITLES = [...new Set(Object.values(resources).map((resource) => resource.source.title))];
@@ -19,6 +19,18 @@ test("heads toward the row, or keeps sweeping when the hint is inside the mounte
   assert.equal(nextDirection(30, { min: 10, max: 20 }, -1), 1);
   assert.equal(nextDirection(15, { min: 10, max: 20 }, 1), 1);
   assert.equal(nextDirection(null, { min: 10, max: 20 }, -1), -1);
+});
+
+test("drops the hint the second time its row is mounted without the reply", () => {
+  const hint = { target: 15, estimate: 700, misses: 0 };
+  assert.equal(hintAfterMiss(hint, { min: 20, max: 30 }), hint, "the row is not mounted yet");
+  assert.equal(hintAfterMiss(hint, null), hint);
+  const once = hintAfterMiss(hint, { min: 10, max: 20 });
+  assert.deepEqual(once, { target: 15, estimate: 700, misses: 1 });
+  assert.equal(hintAfterMiss(once, { min: 0, max: 9 }), once);
+  assert.equal(hintAfterMiss(once, { min: 15, max: 25 }), NO_HINT);
+  assert.equal(hintAfterMiss(NO_HINT, { min: 0, max: 9 }), NO_HINT);
+  assert.deepEqual(NO_HINT, { target: null, estimate: null, misses: 0 });
 });
 
 test("knows the real ends of the list", () => {

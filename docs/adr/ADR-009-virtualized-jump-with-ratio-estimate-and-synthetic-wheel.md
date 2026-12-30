@@ -6,7 +6,7 @@
 
 - 날짜: 2026-12-02
 - 정한 사람: 유지보수자
-- 관련: [ADR-003](ADR-003-non-invasive-highlights-and-reanchoring.md), [ADR-007](ADR-007-custom-scheme-for-chip-url.md), [CIR-002](../cir/CIR-002-chip-click-jump-and-reload-takeover.md)
+- 관련: [ADR-003](ADR-003-non-invasive-highlights-and-reanchoring.md), [ADR-007](ADR-007-custom-scheme-for-chip-url.md), [CIR-002](../cir/CIR-002-chip-click-jump-and-reload-takeover.md), [ADR-019](ADR-019-rpc-permissions-session-focus-and-paged-search.md)(틀린 순번 힌트를 버리는 규칙을 추가)
 
 ## 맥락
 

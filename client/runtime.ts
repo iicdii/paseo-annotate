@@ -25,6 +25,7 @@ import { installPreview, type PreviewLayer, type PreviewTarget } from "./dom/pre
 import { installSelection, type Capture, type SelectionLayer, type TextKey } from "./dom/selection";
 import { installToast, type ToastLayer } from "./dom/toast";
 import { planRestore, planRewrite, withChipUrl, type RewritePlan } from "./edit-plan";
+import { createFocusReporter } from "./focus-plan";
 import { rewriteDraft } from "./popover-plan";
 import { messages } from "./i18n";
 import { identifierNumber, matchesDisplayedTitle, previewFromAgentText, previewFromAnnotation } from "./preview-plan";
@@ -567,18 +568,11 @@ export function installAnnotations(client: PluginClientContext) {
   };
 
   // The attachment picker ranks the chat on screen first. Only this host's chats count.
-  let focused: string | null = null;
-  let reportedAt = 0;
+  const focus = createFocusReporter((agentId) => client.rpc(reportFocusRpc, { agentId }));
   const reportFocus = () => {
     const focusedId = focusedAgentId();
     const candidates = focusedId ? [focusedId, ...visibleAgentIds()] : visibleAgentIds();
-    const agentId = candidates.find((id) => composerOf(id) !== null) ?? null;
-    if (agentId === focused && (!agentId || Date.now() - reportedAt < 240_000)) return;
-    reportedAt = Date.now();
-    focused = agentId;
-    void client.rpc(reportFocusRpc, { agentId }).catch(() => {
-      focused = null;
-    });
+    focus.report(candidates.find((id) => composerOf(id) !== null) ?? null);
   };
 
   // X on a chip and sending both clear chips on a click or Enter; check right after.
@@ -635,6 +629,7 @@ export function installAnnotations(client: PluginClientContext) {
   sync();
 
   const stop = () => {
+    focus.dispose();
     window.clearInterval(timer);
     window.clearTimeout(soon);
     window.clearTimeout(later);

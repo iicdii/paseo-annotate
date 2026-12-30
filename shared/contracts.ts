@@ -20,11 +20,17 @@ export const annotationItemSchema = z.object({
   resourceType: z.string(),
 });
 
-/** The attachment picker's search. Paseo sends only the query. */
+/**
+ * The attachment picker's search. Paseo sends only the query.
+ *
+ * Paseo 0.23 checks `permissions` before the handler runs, and without them only
+ * accounts that manage the daemon may call. Earlier releases ignore the field.
+ */
 export const searchRpc = defineRpc({
   name: "annotate.search",
   input: z.object({ query: z.string() }),
   output: z.object({ items: z.array(annotationItemSchema) }),
+  permissions: ["workspace.read"],
 });
 
 /** The agent on screen, a ranking hint for `searchRpc`. */
@@ -32,5 +38,6 @@ export const reportFocusRpc = defineRpc({
   name: "annotate.report-focus",
   input: z.object({ agentId: z.string().nullable() }),
   output: z.object({ ok: z.boolean() }),
+  permissions: ["workspace.read"],
 });
 
