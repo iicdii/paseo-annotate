@@ -138,3 +138,33 @@ export function matchesDisplayedTitle(original: string, displayed: string, detai
   return !!title && (name === title || details.some((detail) =>
     name === (detail.includes(title) ? detail : title + " · " + detail)));
 }
+
+/** Compact sent cards show only the number. Expanded rows include the source. */
+export function sentNumber(subtitle: string, titles: readonly string[]): number | null {
+  return identifierNumber(parseSubtitle(subtitle, titles)?.identifier ?? subtitle);
+}
+
+interface Size { width: number; height: number }
+interface Bounds { left: number; right: number; top: number; bottom: number }
+
+/** Keep the full list clear when possible, aligned with the hovered row. */
+export function previewPosition(
+  anchor: Bounds, list: Bounds | undefined, card: Size, viewport: Size, rtl: boolean,
+) {
+  const gap = 12;
+  const edge = 8;
+  const clamp = (value: number, max: number) => Math.max(edge, Math.min(value, max - edge));
+  const maxTop = viewport.height - card.height;
+  const maxLeft = viewport.width - card.width;
+  if (list) {
+    const top = clamp(anchor.top, maxTop);
+    const right = list.right + gap;
+    const left = list.left - gap - card.width;
+    if (right <= maxLeft - edge) return { left: right, top };
+    if (left >= edge) return { left, top };
+  }
+  const left = clamp(rtl ? anchor.right - card.width : anchor.left, maxLeft);
+  const above = anchor.top - card.height - gap;
+  const below = anchor.bottom + gap;
+  return { left, top: clamp(above >= edge || below > maxTop - edge ? above : below, maxTop) };
+}

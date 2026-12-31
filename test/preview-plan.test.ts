@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { resources } from "../client/i18n-resources.ts";
 import {
   displayQuote,
+  sentNumber,
+  previewPosition,
   identifierNumber,
   matchesDisplayedTitle,
   parseOpenLabel,
@@ -174,4 +176,28 @@ test("chipNames uses detail alone when it contains the original title", () => {
   assert.ok(matchesDisplayedTitle("인용", "인용 2", ["인용 2"]));
   assert.ok(matchesDisplayedTitle("2", "Annotation 2", ["Annotation 2"]));
   assert.ok(!matchesDisplayedTitle("인용", "인용 · 인용 2", ["인용 2"]));
+});
+
+test("sent numbers accept bare digits and the exact source in all nine locales", () => {
+  assert.equal(sentNumber("1", TITLES), 1);
+  assert.equal(Object.keys(resources).length, 9);
+  for (const { source } of Object.values(resources)) assert.equal(sentNumber(source.title + " 1", TITLES), 1);
+  for (const other of ["PR #1", "Issue 1", "내 인용 1", "Annotation ¶", "Annotation 0", "Annotation 1a"]) {
+    assert.equal(sentNumber(other, TITLES), null);
+  }
+});
+
+test("list previews align at the row top, prefer right, then left, then inline placement", () => {
+  const row = { left: 510, right: 700, top: 300, bottom: 350 };
+  const list = { left: 480, right: 720, top: 80, bottom: 600 };
+  const card = { width: 440, height: 200 };
+  const place = (width: number, height = 800) => previewPosition(row, list, card, { width, height }, false);
+  assert.deepEqual(place(1200), { left: 732, top: 300 });
+  assert.deepEqual(place(1000), { left: 28, top: 300 });
+  assert.deepEqual(place(1000, 480), { left: 28, top: 272 });
+  const narrow = { width: 780, height: 800 };
+  assert.deepEqual(previewPosition(row, { ...list, left: 420 }, card, narrow, false), { left: 332, top: 88 });
+  assert.deepEqual(previewPosition({ ...row, top: 60, bottom: 90 }, { ...list, left: 420 }, card, narrow, false),
+    { left: 332, top: 102 });
+  assert.deepEqual(previewPosition(row, undefined, card, { width: 1200, height: 800 }, true), { left: 260, top: 88 });
 });

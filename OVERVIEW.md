@@ -1,8 +1,8 @@
 Annotate lets you reply to parts of an agent's answer. Select text in a reply, choose Add to chat, and type an optional comment. The passage becomes a chip above the message box, so your own prompt stays clean. Add as many chips as you like, remove any of them with its X, and send them all with your next message.
 
-Annotated text stays highlighted in the reply with a number badge that matches its chip, even after you scroll away and back. Hover a chip above the message box, or a quote card on a sent message, to read the full passage and comment. Click a chip or sent quote card to jump back to the quoted passage in the reply and briefly flash its highlight. Click a number badge in the reply to edit or clear that annotation's comment in place, or delete the annotation with a short Undo notice. Removing a chip or sending the message clears its highlight.
+Annotated text stays highlighted in the reply with a number badge that matches its chip, even after you scroll away and back. Hover a chip above the message box, or a quote card on a sent message, to read the full passage and comment. Click a numbered chip or sent quote card to jump back to the quoted passage in the reply and briefly flash its highlight. You can also preview quotes and jump to numbered passages from the expanded attachment list in the composer or a sent message. Click a number badge in the reply to edit or clear that annotation's comment in place, or delete the annotation with a short Undo notice. Removing a chip or sending the message clears its highlight.
 
-## Review your quotes
+## Review your quotes and use shortcuts
 
 Open **Annotation N** above the composer to see all quotes in order, including search results (¶). Tap a numbered comment to edit it even when the reply is off screen. Save an empty comment to clear it. Use the return arrow to revisit the source in the Electron desktop app or on the web. After deleting a quote here, you have five seconds to undo the latest deletion, even if the list is empty.
 

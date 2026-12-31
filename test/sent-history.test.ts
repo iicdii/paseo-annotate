@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BIND_WINDOW_MS, SENT_KEY, SentHistory, type Annotation, type KeyValueStorage } from "../client/store.ts";
+import { sentNumber } from "../client/preview-plan.ts";
+import { SOURCE_TITLES, BIND_WINDOW_MS, SENT_KEY, SentHistory, type Annotation, type KeyValueStorage } from "../client/store.ts";
 
 function make(id: string, number: number, title: string, agentId = "a"): Annotation {
   return {
@@ -161,4 +162,18 @@ test("idle sync expires unbound entries on disk at 60 seconds without another re
   sent.expire();
   assert.deepEqual(JSON.parse(storage.getItem(SENT_KEY)!).entries, {});
   assert.equal(sent.bind("a", "m", [{ number: 1, title: "quote" }], 100), null);
+});
+
+test("19 repeated titles keep their original numbers across gaps and expanded rows", () => {
+  const sent = new SentHistory(memory(), titleOf, () => 10_000);
+  const numbers = Array.from({ length: 21 }, (_, i) => i + 1).filter(n => n !== 2 && n !== 7);
+  const items = numbers.map(n => make("id-" + n, n, "repeat"));
+  sent.record(items);
+  const cards = numbers.map(number => ({ number, title: "repeat" }));
+  assert.equal(sent.bind("a", "many", cards, 10_000, true)?.length, 19);
+  for (const number of numbers) {
+    const parsed = sentNumber("인용 " + number, SOURCE_TITLES);
+    const found = sent.lookup("a", "many").find(item => item.number === parsed && item.title === "repeat");
+    assert.equal(found?.comment, "comment id-" + number);
+  }
 });

@@ -13,7 +13,8 @@
     "client/",
     "server/",
     "shared/",
-    "assets/screenshots/en-*.png"
+    "assets/icon.png",
+    "assets/screenshots/*.png"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -29,7 +30,7 @@
     "typescript": "^5.9.3",
     "zod": "4.6.7"
   },
-  "description": "Select text in an agent reply, add an optional comment, and attach it to your next message as a chip",
+  "description": "Highlight parts of an agent reply, add comments, and reply to them all at once.",
   "license": "MIT",
   "keywords": [
     "paseo",

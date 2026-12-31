@@ -6,9 +6,9 @@ import {
 import type { Annotation } from "../store";
 import type { HighlightLayer } from "./highlights";
 import {
-  agentIdFor, attachmentLabelOf, chatScrollFor, elementOf, findReplies, indexedRows,
+  attachmentLabelOf, chatScrollFor, closeAttachmentList, composerAgentFor, elementOf, findReplies, indexedRows,
   isPluginChipRemove, isVisible, pluginChipBodyOf, pluginChipOf, pluginChipOpenLabel,
-  rowIndexOf, scrollForAgent,
+  rowIndexOf, scrollForAgent, type ListTracker,
 } from "./host";
 
 /*
@@ -31,6 +31,7 @@ declare const document: any;
 declare const window: any;
 
 export interface JumpOptions {
+  lists?: ListTracker;
   /** The source title in every app language, for chips attached before a language switch. */
   sourceTitles: readonly string[];
   /** This plugin's attachments in the agent's composer, or null when unknown. */
@@ -41,6 +42,7 @@ export interface JumpOptions {
   highlights: HighlightLayer;
 }
 
+const TAP_DISTANCE = 6;
 const MAX_STEPS = 80;
 const STEP_SHARE = 0.85;
 const MIN_STEP_SHARE = 0.3;
@@ -92,7 +94,7 @@ export function installJump(options: JumpOptions) {
       return;
     }
     if (isPluginChipRemove(target) || !pluginChipBodyOf(chip)?.contains(target)) return;
-    const agentId = agentIdFor(chip);
+    const agentId = composerAgentFor(chip, options.lists);
     const text = attachmentLabelOf(chip);
     if (!agentId || !text) return;
     const label = { ...text, openLabel: pluginChipOpenLabel(chip) };
@@ -101,30 +103,86 @@ export function installJump(options: JumpOptions) {
     const number = identifierNumber(chipSource(label, options.sourceTitles)?.identifier ?? "");
     if (number === null) return;
     const annotation = options.find(agentId, number);
-    const scroller = chatScrollFor(chip);
-    if (!annotation || !scroller) return;
-    void run(annotation, scroller);
+    if (annotation) jumpFrom(chip, annotation);
   };
 
+  // Native disabled buttons still emit pointer events, but Chromium omits click.
+  // Decide the entire gesture here, including drags that end back at the start.
+  let press: { id: number; x: number; y: number; card: any; moved: boolean } | null = null;
+  let handledCard: any = null;
+  let clickTimer = 0;
+  const forgetClick = () => {
+    window.clearTimeout(clickTimer);
+    handledCard = null;
+  };
+  const hasSelection = () => {
+    const selection = window.getSelection?.();
+    return Boolean(selection && !selection.isCollapsed && String(selection.toString()).trim());
+  };
+  const onDown = (event: any) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    forgetClick();
+    const sent = options.findSent?.(event.target);
+    press = sent ? {
+      id: event.pointerId, x: event.clientX, y: event.clientY, card: sent.card, moved: hasSelection(),
+    } : null;
+  };
+  const onMove = (event: any) => {
+    if (press && press.id === event.pointerId &&
+        Math.hypot(event.clientX - press.x, event.clientY - press.y) > TAP_DISTANCE) press.moved = true;
+  };
+  const onCancel = (event: any) => {
+    if (press && press.id === event.pointerId) press = null;
+  };
+  const onUp = (event: any) => {
+    if (!press || press.id !== event.pointerId) return;
+    onMove(event);
+    const down = press;
+    press = null;
+    if (!event.isPrimary || event.button !== 0) return;
+    // A row margin or enabled wrapper may also produce a compatibility click.
+    handledCard = down.card;
+    clickTimer = window.setTimeout(forgetClick, 500);
+    if (down.moved || hasSelection()) return;
+    const sent = options.findSent?.(event.target);
+    if (sent && sent.card === down.card) jumpFrom(sent.card, sent.annotation);
+  };
   const onSentClick = (target: any, event: any) => {
     if (!target || !options.findSent) return;
-    // A drag that selected text in the message is not a click on the card.
-    const selection = window.getSelection?.();
-    if (selection && !selection.isCollapsed && String(selection.toString()).trim()) return;
+    if (event.detail !== 0 && handledCard?.contains(target)) {
+      forgetClick();
+      event.stopPropagation();
+      return;
+    }
+    if (hasSelection()) return;
     const sent = options.findSent(target);
-    const scroller = sent ? chatScrollFor(sent.card) : null;
-    if (!sent || !scroller) return;
+    if (!sent) return;
     event.stopPropagation();
-    void run(sent.annotation, scroller);
+    jumpFrom(sent.card, sent.annotation);
   };
 
-  const run = async (annotation: Annotation, scroller: any) => {
+  const jumpFrom = (target: any, annotation: Annotation) => {
+    const scroller = chatScrollFor(target) ?? scrollForAgent(annotation.agentId);
+    if (!scroller) return;
+    const closed = closeAttachmentList(target);
+    void run(annotation, scroller, closed);
+  };
+
+  const run = async (annotation: Annotation, scroller: any, waitForFocus = false) => {
     stop();
     const mine = generation;
     // This click's own pointerdown already passed; anything after it is the user taking over.
     for (const type of USER_INPUT) window.addEventListener(type, cancel, true);
     try {
-      await jump(annotation, scroller, () => mine === generation && scroller.isConnected && isVisible(scroller));
+      const live = () => mine === generation && scroller.isConnected && isVisible(scroller);
+      // Paseo restores focus to the opener after dismissal, cancelling an earlier smooth scroll.
+      if (waitForFocus) {
+        await frame();
+        if (!live()) return;
+        await frame();
+        if (!live()) return;
+      }
+      await jump(annotation, scroller, live);
     } finally {
       if (mine === generation) stop();
     }
@@ -194,10 +252,16 @@ export function installJump(options: JumpOptions) {
     }
   };
 
-  document.addEventListener("click", onClick, true);
+  const listeners = {
+    click: onClick, pointerdown: onDown, pointermove: onMove, pointerup: onUp,
+    pointercancel: onCancel,
+  };
+  for (const [type, listener] of Object.entries(listeners)) document.addEventListener(type, listener, true);
   return Object.assign(() => {
     stop();
-    document.removeEventListener("click", onClick, true);
+    press = null;
+    forgetClick();
+    for (const [type, listener] of Object.entries(listeners)) document.removeEventListener(type, listener, true);
   }, {
     show(annotation: Annotation) {
       const chat = scrollForAgent(annotation.agentId);

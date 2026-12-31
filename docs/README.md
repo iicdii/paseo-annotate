@@ -61,3 +61,4 @@
 | [CIR-007](cir/CIR-007-timeline-plugin-row-quotes.md) | 타임라인 변환 플러그인이 대체한 답변의 인용 지원 | 2026-12-15 |
 | [CIR-008](cir/CIR-008-paseo-022-compatibility-composer-pill-and-shortcuts.md) | 인용 칩 호환성 복구와 인용 목록, 선택 단축키 | 2026-12-20 |
 | [CIR-009](cir/CIR-009-paseo-023-compatibility-and-paged-search.md) | Paseo 0.23 호환과 페이지 단위 검색 | 2026-12-30 |
+| [CIR-010](cir/CIR-010-expanded-attachment-list-preview-and-localization.md) | 펼친 첨부 목록의 인용 미리보기·원문 이동과 레지스트리 현지화 | 2026-12-31 |

@@ -1,4 +1,4 @@
-[English](README.md) | [한국어](README.ko.md)
+[English](README.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-CN.md)
 
 # Annotate for Paseo
 
@@ -79,7 +79,7 @@ These keys work in the Electron desktop app and on the web. Mod means Cmd on mac
 
 - Chips are attachments from the plugin's own attachment source, added with the composer API (`client.composers({ agentId })`, `addAttachment`). The composer owns them: its X removes them and sending clears them.
 - Hovering a chip in the message box, or a quote card on a sent message from the current session, shows a preview card with the full passage and comment. You can move the pointer into the card to scroll or copy long quotes.
-- Clicking a chip or a sent quote card scrolls the chat back to the quoted passage and briefly flashes its highlight, even when the virtualized list has unmounted that reply.
+- Clicking a numbered chip or sent quote card scrolls the chat back to the quoted passage and briefly flashes its highlight, even when the virtualized list has unmounted that reply. Previews and jumps also work when you expand the attachment list in the composer or a sent message.
 - Clicking a number badge in the reply opens a compact comment editor to add, change, or clear the comment, or delete the annotation right away with an Undo toast that restores its comment and original chip position.
 - Open **Annotation N** above the composer to review numbered and search (¶) quotes in attachment order. Edit numbered comments or jump to their source. Undo the latest list deletion within five seconds. Selection, highlights, jumps, and shortcuts require the Electron desktop app or the web. The mobile apps and the experimental GPUI desktop app support search and the list only.
 - When a quoted passage is short or repeats in the same reply, the text sent to the agent automatically adds the nearest section heading and a short surrounding snippet (while keeping chips concise) so the agent knows which occurrence you meant.

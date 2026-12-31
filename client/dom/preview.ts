@@ -1,5 +1,5 @@
-import type { PreviewData } from "../preview-plan";
-import { elementOf, paletteAnchorOf, paletteFor } from "./host";
+import { previewPosition, type PreviewData } from "../preview-plan";
+import { attachmentListOf, elementOf, paletteAnchorOf, paletteFor } from "./host";
 
 /*
  * The hover preview of quote chips and sent quote cards: the whole passage,
@@ -40,8 +40,6 @@ const OPEN_DELAY_MS = 380;
 const CLOSE_GRACE_MS = 190;
 /** Right after a preview closes, the next target opens at once, like a tooltip group. */
 const WARM_MS = 300;
-const GAP = 12;
-const EDGE = 8;
 
 const COMMENT_ICON =
   '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>';
@@ -152,17 +150,15 @@ export function installPreview(options: PreviewOptions): PreviewLayer {
   };
 
   const place = (anchor: any) => {
-    const rect = anchor.getBoundingClientRect();
-    const width = card.offsetWidth;
-    const height = card.offsetHeight;
-    const rtl = window.getComputedStyle(anchor).direction === "rtl";
-    const start = rtl ? rect.right - width : rect.left;
-    const left = clamp(start, EDGE, window.innerWidth - width - EDGE);
-    const above = rect.top - height - GAP;
-    const below = rect.bottom + GAP;
-    const top = above >= EDGE || below + height > window.innerHeight - EDGE ? above : below;
+    const { left, top } = previewPosition(
+      anchor.getBoundingClientRect(),
+      attachmentListOf(anchor)?.getBoundingClientRect(),
+      { width: card.offsetWidth, height: card.offsetHeight },
+      { width: window.innerWidth, height: window.innerHeight },
+      window.getComputedStyle(anchor).direction === "rtl",
+    );
     host.style.setProperty("left", `${Math.round(left)}px`, "important");
-    host.style.setProperty("top", `${Math.round(clamp(top, EDGE, window.innerHeight - height - EDGE))}px`, "important");
+    host.style.setProperty("top", `${Math.round(top)}px`, "important");
   };
 
   const show = (target: PreviewTarget) => {
@@ -199,7 +195,9 @@ export function installPreview(options: PreviewOptions): PreviewLayer {
     }
     if (options.isRemoveButton(node)) {
       suppressed = null;
-      hide();
+      const list = attachmentListOf(shown);
+      if (list && list === attachmentListOf(node)) scheduleClose();
+      else hide();
       return;
     }
     const target = options.resolve(node);
@@ -308,8 +306,4 @@ export function installPreview(options: PreviewOptions): PreviewLayer {
       host.remove();
     },
   };
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(Math.max(value, min), Math.max(min, max));
 }

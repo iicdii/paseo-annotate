@@ -8,6 +8,7 @@ import {
   agentIdFor,
   attachmentLabelOf,
   CHAT_SCROLL,
+  composerAgentFor,
   focusedAgentId,
   isPluginChipRemove,
   isWeb,
@@ -18,7 +19,9 @@ import {
   sentCardOf,
   sentMessageRows,
   summaryKindsCss,
+  trackAttachmentLists,
   visibleAgentIds,
+  type ListTracker,
 } from "./dom/host";
 import { installJump } from "./dom/jump";
 import { installPreview, type PreviewLayer, type PreviewTarget } from "./dom/preview";
@@ -28,7 +31,7 @@ import { planRestore, planRewrite, withChipUrl, type RewritePlan } from "./edit-
 import { createFocusReporter } from "./focus-plan";
 import { rewriteDraft } from "./popover-plan";
 import { messages } from "./i18n";
-import { identifierNumber, matchesDisplayedTitle, previewFromAgentText, previewFromAnnotation } from "./preview-plan";
+import { identifierNumber, matchesDisplayedTitle, previewFromAgentText, previewFromAnnotation, sentNumber } from "./preview-plan";
 import { chipSource, isOwnChip, type OwnAttachment } from "./jump-plan";
 import { SOURCE_ID } from "./source";
 import {
@@ -105,6 +108,7 @@ interface Shared {
   highlights: HighlightLayer | null;
   selection: SelectionLayer | null;
   jump: ReturnType<typeof installJump> | null;
+  lists?: ListTracker;
   preview?: PreviewLayer | null;
   toast?: ToastLayer | null;
 }
@@ -144,15 +148,15 @@ function anyInstance(state: Shared): Instance | null {
   return state.instances.values().next().value ?? null;
 }
 
-const acceptsSentType = (subtitle: string) => identifierNumber(subtitle) !== null;
+const acceptsSentType = (subtitle: string) => sentNumber(subtitle, SOURCE_TITLES) !== null;
 const titleOf = (annotation: Annotation) => annotation.title ?? chipTitle(annotation.rangeText);
 
 /** The sent card under `node` and the annotation pinned to it, if any. */
 function sentAnnotationAt(state: Shared, node: any): { annotation: Annotation; card: any; label: string } | null {
-  const found = sentCardOf(node, acceptsSentType);
+  const found = sentCardOf(node, acceptsSentType, state.lists);
   if (!found || !state.sent) return null;
   const agentId = agentIdFor(found.row);
-  const number = identifierNumber(found.card.subtitle);
+  const number = sentNumber(found.card.subtitle, SOURCE_TITLES);
   if (!agentId || number === null) return null;
   const details = SOURCE_TITLES.map((title) => title + " " + number);
   const annotation = state.sent.lookup(agentId, found.messageId).find((item) =>
@@ -171,7 +175,7 @@ function previewAt(state: Shared, node: any): PreviewTarget | null {
     return sent ? { anchor: sent.card, data: previewFromAnnotation(sent.annotation, sent.label) } : null;
   }
   const textLabel = attachmentLabelOf(chip);
-  const agentId = agentIdFor(chip);
+  const agentId = composerAgentFor(chip, state.lists);
   if (!textLabel || !agentId || isPluginChipRemove(node)) return null;
   const label = { ...textLabel, openLabel: pluginChipOpenLabel(chip) };
   const owner = ownerOf(state, agentId);
@@ -248,7 +252,7 @@ function bindSentMessages(state: Shared, rows: SentRows): void {
     if (scroller && newest.get(scroller)?.row !== row) continue;
     const cards: SentCard[] = [];
     for (const card of sentAttachmentCards(row, acceptsSentType, { includeHidden: true })) {
-      const number = identifierNumber(card.subtitle);
+      const number = sentNumber(card.subtitle, SOURCE_TITLES);
       if (number !== null) cards.push({ number, title: card.title });
     }
     if (cards.length > 0) sent.bind(agentId, messageId, cards, seenAt, true);
@@ -336,7 +340,9 @@ function startUi(state: Shared): void {
   state.selection = selection;
   state.preview = preview;
   state.toast = toast;
+  state.lists = trackAttachmentLists(preview.hide);
   state.jump = installJump({
+    lists: state.lists,
     sourceTitles: SOURCE_TITLES,
     ownAttachments: (agentId) => {
       // During a reload an older bundle's instance of the same host may come first; skip it.
@@ -362,6 +368,8 @@ function stopUi(state: Shared): void {
   state.unsubscribeStore = undefined;
   state.jump?.();
   state.jump = null;
+  state.lists?.dispose();
+  state.lists = undefined;
   state.preview?.dispose();
   state.toast?.dispose();
   state.selection?.dispose();

@@ -1,5 +1,6 @@
 {
   "id": "annotate",
+  "icon": "assets/icon.png",
   "media": [
     "assets/screenshots/en-1-select.png",
     "assets/screenshots/en-2-comment.png",
@@ -12,11 +13,63 @@
     "paseo": ">=0.22.0"
   },
   "name": "Annotate",
-  "description": "Select text in an agent reply, add an optional comment, and attach it to your next message as a chip",
+  "description": "Highlight parts of an agent reply, add comments, and reply to them all at once.",
   "translations": {
+    "ko": {
+      "name": "Annotate",
+      "description": "에이전트 답변에서 원하는 부분만 드래그해 코멘트를 남기고 한 번에 답장합니다.",
+      "media": [
+        "assets/screenshots/ko-1-select.png",
+        "assets/screenshots/ko-2-comment.png",
+        "assets/screenshots/ko-3-chips.png",
+        "assets/screenshots/ko-4-preview.png",
+        "assets/screenshots/ko-5-edit.png",
+        "assets/screenshots/ko-6-list.png"
+      ]
+    },
+    "ja": {
+      "name": "Annotate",
+      "description": "エージェントの回答から気になる部分を選んでコメントを残し、まとめて返信できます。",
+      "media": [
+        "assets/screenshots/ja-1-select.png",
+        "assets/screenshots/ja-2-comment.png",
+        "assets/screenshots/ja-3-chips.png",
+        "assets/screenshots/ja-4-preview.png",
+        "assets/screenshots/ja-5-edit.png",
+        "assets/screenshots/ja-6-list.png"
+      ]
+    },
     "zh-CN": {
-      "name": "批注",
-      "description": "选中智能体回复中的文字，可加评论，作为卡片附加到下一条消息"
+      "name": "Annotate",
+      "description": "划选智能体回复中的任意内容，分别添加评论，一次发送回复。",
+      "media": [
+        "assets/screenshots/zh-CN-1-select.png",
+        "assets/screenshots/zh-CN-2-comment.png",
+        "assets/screenshots/zh-CN-3-chips.png",
+        "assets/screenshots/zh-CN-4-preview.png",
+        "assets/screenshots/zh-CN-5-edit.png",
+        "assets/screenshots/zh-CN-6-list.png"
+      ]
+    },
+    "es": {
+      "name": "Annotate",
+      "description": "Selecciona partes de la respuesta del agente, añade comentarios y responde a todo a la vez."
+    },
+    "fr": {
+      "name": "Annotate",
+      "description": "Sélectionnez des passages de la réponse de l’agent, ajoutez vos commentaires et répondez en une fois."
+    },
+    "pt-BR": {
+      "name": "Annotate",
+      "description": "Selecione trechos da resposta do agente, adicione comentários e responda tudo de uma vez."
+    },
+    "ru": {
+      "name": "Annotate",
+      "description": "Выделяйте нужные фрагменты ответа агента, оставляйте комментарии и отвечайте на всё сразу."
+    },
+    "ar": {
+      "name": "Annotate",
+      "description": "حدّد الأجزاء التي تريدها من ردّ الوكيل، وأضف ملاحظاتك، ثم أرسل ردّك دفعة واحدة."
     }
   }
 }

@@ -4,8 +4,8 @@
 
 `paseo-annotate` is a public Paseo plugin (minimum Paseo `>=0.22.0`) that lets users select passages in assistant replies, attach them as composer chips with an optional comment, keep persistent numbered highlights with badges on the reply, and search earlier reply paragraphs from the composer attachment menu.
 
-- Selection bar, comment card, highlights, and badges run on desktop and web only.
-- On iOS and Android, all DOM features are disabled and the attachment picker and React Native quote list remain available.
+- Selection, comments, highlights, badges, hover previews, jumps and shortcuts require the Electron desktop app or the web.
+- On iOS, Android and the experimental GPUI desktop app, all DOM features are disabled and the attachment picker and React Native quote list remain available.
 - Keep runtime `dependencies` empty in `package.json` so users install cleanly without an npm shrinkwrap lockfile.
 
 ## Commands
@@ -27,7 +27,7 @@ paseo plugin reload annotate
 
 ## Directory Layout
 
-- `index.client.tsx`: client runtime entry. Registers the attachment source, ComposerPill and two agent shortcuts. Installs DOM layers only on desktop/web.
+- `index.client.tsx`: client runtime entry. Registers the attachment source, ComposerPill and two agent shortcuts. Installs DOM layers only on Electron desktop and web.
 - `index.server.ts`: daemon subprocess entry. Registers `annotate.search` and `annotate.report-focus` RPC handlers.
 - `shared/`: runtime-neutral contracts and pure helpers bundled into both client and server (`contracts.ts`, `format.ts`, `paragraphs.ts`).
 - `client/`: client-only state, i18n, attachment source definition, anchor matching, and runtime coordination (`runtime.ts`, `store.ts`, `anchor.ts`, `source.ts`, `i18n.ts`, `i18n-resources.ts`).
@@ -55,7 +55,7 @@ paseo plugin reload annotate
 ## Documentation
 
 - Record new architectural or design decisions as ADRs under `docs/adr/`, and record behavior-changing work as CIRs under `docs/cir/`. See `docs/README.md` for naming, templates, and guidelines.
-- Always update `README.md` and `README.ko.md` together so both stay in sync.
+- Always update `README.md`, `README.ko.md`, `README.ja.md` and `README.zh-CN.md` together. Keep all four `OVERVIEW*.md` listings in sync with them and link each README to its own language.
 - `OVERVIEW.md` is the Paseo plugin registry listing page. Never include `paseo plugin add`, `npm install`, or `npm i` anywhere in `OVERVIEW.md` or `OVERVIEW.*.md`.
 
 ## Release

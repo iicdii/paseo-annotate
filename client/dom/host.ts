@@ -3,7 +3,7 @@
  * for chat text selection, so these selectors are the contract; when a Paseo
  * release renames one, this file is the place to fix.
  *
- * Compact attachment selectors checked against Paseo 0.22.1. The plugin row and
+ * Compact attachment selectors checked against Paseo 0.23.2. The plugin row and
  * Markdown root selectors were checked against Paseo 0.21.3 (desktop); where
  * they are absent, only `assistant-message` bodies count, as before.
  *
@@ -21,10 +21,11 @@ export const CHAT_SCROLL = '[data-testid="agent-chat-scroll"]';
 /** The React root the app renders into. */
 const APP_ROOT = "#root";
 /**
- * Layers drawn over the chat: popovers, menus and sheets portal into
- * `#overlay-root` (z-index 1); a modal is marked `aria-modal`.
+ * Popovers and menus portal into `#overlay-root` (z-index 1). A narrow
+ * attachment sheet can live under `#root`. Modals use `aria-modal`.
  */
-const OVERLAY_LAYER = '#overlay-root, [aria-modal="true"]';
+const OVERLAY_ROOT = "#overlay-root";
+const OVERLAY_LAYER = `${OVERLAY_ROOT}, [aria-modal="true"]`;
 /** A chat row, positioned by the virtualized list. Its id survives re-renders. */
 export const MESSAGE_ROW = "[data-message-id]";
 export const MESSAGE_ID_ATTRIBUTE = "data-message-id";
@@ -48,6 +49,8 @@ const PANE = '[data-testid^="workspace-pane-"]';
 const ACTIVE_AGENT_TAB = '[data-testid^="workspace-tab-agent_"][aria-selected="true"]';
 const AGENT_TAB_PREFIX = "workspace-tab-agent_";
 const ATTACHMENT_TRAY = '[data-testid="composer-attachment-tray"]';
+const ATTACHMENT_LIST = '[data-testid="attachment-list"]';
+const ATTACHMENT_LINE = '[data-testid="attachment-line"]';
 const ATTACHMENT_SUMMARY = '[data-testid="attachment-summary"]';
 /** Wrapper around a plugin attachment body and its optional remove button. */
 export const PLUGIN_CHIP = '[data-testid="composer-plugin-resource-attachment-pill"]';
@@ -223,7 +226,7 @@ function esc(value: string): string {
     char === '"' || char === "\\" ? "\\" + char : "\\" + char.charCodeAt(0).toString(16) + " ");
 }
 
-/** Paseo 0.22.1 renders cluster, count, kinds and chevron as direct children. */
+/** Paseo 0.23.2 renders cluster, count, kinds and chevron as direct children. */
 export function summaryKindsCss(agentIds: readonly string[], sentMessageIds: readonly string[]): string {
   const kinds = `${ATTACHMENT_SUMMARY} > :nth-child(3)`;
   const selectors = [
@@ -232,6 +235,144 @@ export function summaryKindsCss(agentIds: readonly string[], sentMessageIds: rea
     ...sentMessageIds.map(id => `[${MESSAGE_ID_ATTRIBUTE}="${esc(id)}"] ${USER_MESSAGE} ${kinds}`),
   ];
   return selectors.length ? selectors.join(",\n") + " { display: none !important; }" : "";
+}
+
+type ListOrigin =
+  | { kind: "sent"; agentId: string; trigger: any; row: any; messageId: string }
+  | { kind: "composer"; agentId: string; trigger: any };
+
+export function attachmentListOf(node: any): any | null {
+  return elementOf(node)?.closest(ATTACHMENT_LIST) ?? null;
+}
+
+function attachmentVisible(element: any): boolean {
+  return !!element?.isConnected && isVisible(element) && !element.closest('[aria-hidden="true"]') &&
+    window.getComputedStyle(element).visibility !== "hidden";
+}
+
+function originOf(element: any): ListOrigin | null {
+  const trigger = element?.closest(ATTACHMENT_SUMMARY) ??
+    (element?.closest(ATTACHMENT_LINE) && element.closest(BUTTON));
+  if (!attachmentVisible(trigger)) return null;
+  const agentId = agentIdFor(trigger);
+  if (!agentId) return null;
+  const message = trigger.closest(USER_MESSAGE);
+  if (!message) return trigger.closest(ATTACHMENT_TRAY) ? { kind: "composer", agentId, trigger } : null;
+  const row = message.closest(MESSAGE_ROW);
+  const messageId = row?.getAttribute(MESSAGE_ID_ATTRIBUTE);
+  return messageId ? { kind: "sent", agentId, trigger, row, messageId } : null;
+}
+
+/** Bind only a newly opened portal to its opener. Never infer a pane from focus or body. */
+export function trackAttachmentLists(onClose: () => void) {
+  let origin: ListOrigin | null = null;
+  let list: any = null;
+  let observer: any = null;
+  let timeout = 0;
+  let held: string | null = null;
+  const clear = () => {
+    observer?.disconnect();
+    observer = null;
+    window.clearTimeout(timeout);
+    held = null;
+    origin = null;
+    if (list) {
+      list = null;
+      onClose();
+    }
+  };
+  const resolve = (target: any): ListOrigin | null => {
+    if (!origin || !list || target !== list) return null;
+    const current = originOf(origin.trigger);
+    if (!attachmentVisible(list) || !current || current.kind !== origin.kind ||
+        current.agentId !== origin.agentId || (origin.kind === "sent" &&
+        (current.kind !== "sent" || current.row !== origin.row || current.messageId !== origin.messageId))) {
+      clear();
+      return null;
+    }
+    return origin;
+  };
+  const inputId = (event: any) => event.key ?? "pointer:" + event.pointerId;
+  const release = (event: any) => {
+    if (held !== inputId(event)) return;
+    held = null;
+    window.clearTimeout(timeout);
+    if (event.type === "pointercancel") return clear();
+    timeout = window.setTimeout(clear, 1500);
+  };
+  const activate = (event: any) => {
+    if (event.type === "keydown" && !["Enter", " ", "Spacebar"].includes(event.key)) return;
+    const element = elementOf(event.target);
+    if (attachmentListOf(element)) return;
+    const next = originOf(element);
+    if (!next && list) return;
+    clear();
+    if (!next || isPluginChipRemove(element)) return;
+    origin = next;
+    held = inputId(event);
+    // A narrow window can open a sheet inside the app even when the portal still exists.
+    const root = document.body;
+    const previous = new Set(root.querySelectorAll(ATTACHMENT_LIST));
+    observer = new window.MutationObserver(() => {
+      if (list) {
+        resolve(list);
+        return;
+      }
+      const opened = Array.from(root.querySelectorAll(ATTACHMENT_LIST)).filter(el => !previous.has(el));
+      if (opened.length > 1) return clear();
+      if (opened.length === 1) {
+        list = opened[0];
+        held = null;
+        window.clearTimeout(timeout);
+        // Follow only the two ancestor chains, not mutations inside the transcript or list rows.
+        observer.disconnect();
+        for (const start of [list, next.trigger]) {
+          for (let node = start; node; node = node.parentElement) {
+            observer.observe(node, {
+              childList: true, attributes: true,
+              attributeFilter: ["hidden", "aria-hidden", "style", "class", MESSAGE_ID_ATTRIBUTE],
+            });
+          }
+        }
+      }
+    });
+    observer.observe(root, { childList: true, subtree: true });
+    // Bound observation even when the pointer is released outside the window.
+    timeout = window.setTimeout(clear, 30_000);
+  };
+  const releases = ["pointerup", "pointercancel", "keyup"];
+  for (const type of releases) document.addEventListener(type, release, true);
+  document.addEventListener("pointerdown", activate, true);
+  document.addEventListener("keydown", activate, true);
+  return {
+    resolve,
+    dispose() {
+      for (const type of releases) document.removeEventListener(type, release, true);
+      document.removeEventListener("pointerdown", activate, true);
+      document.removeEventListener("keydown", activate, true);
+      clear();
+    },
+  };
+}
+
+export type ListTracker = ReturnType<typeof trackAttachmentLists>;
+
+export function composerAgentFor(chip: any, tracker?: ListTracker): string | null {
+  const list = attachmentListOf(chip);
+  if (!list) return agentIdFor(chip);
+  const origin = tracker?.resolve(list);
+  return origin?.kind === "composer" ? origin.agentId : null;
+}
+
+export function closeAttachmentList(target: any): boolean {
+  const list = attachmentListOf(target);
+  if (!list?.isConnected) return false;
+  const escape = new window.KeyboardEvent("keydown", {
+    key: "Escape", code: "Escape", bubbles: true, cancelable: true,
+  });
+  list.dispatchEvent(escape);
+  // A consumed Escape may schedule the unmount for the next render.
+  return escape.defaultPrevented || !attachmentVisible(list);
 }
 
 /** The plugin chip under `node`, if any. */
@@ -289,7 +430,7 @@ export function sentAttachmentCards(
   const message = row.matches?.(USER_MESSAGE) ? row : row.querySelector(USER_MESSAGE);
   if (!message) return [];
   const cards: SentAttachmentCard[] = [];
-  for (const line of message.querySelectorAll('[data-testid="attachment-line"]')) {
+  for (const line of message.querySelectorAll(ATTACHMENT_LINE)) {
     for (const button of line.querySelectorAll(BUTTON)) {
       if (button.closest(ATTACHMENT_SUMMARY)) continue;
       if (!includeHidden && (button.closest('[aria-hidden="true"]') ||
@@ -306,8 +447,21 @@ export function sentAttachmentCards(
 export function sentCardOf(
   node: any,
   accepts: (subtitle: string) => boolean,
+  tracker?: ListTracker,
 ): { card: SentAttachmentCard; row: any; messageId: string } | null {
   const element = elementOf(node);
+  const list = attachmentListOf(element);
+  if (list) {
+    const origin = tracker?.resolve(list);
+    if (origin?.kind !== "sent" || element === list) return null;
+    let card = element;
+    while (card.parentElement !== list) card = card.parentElement;
+    if (card.matches(PLUGIN_CHIP) || card.querySelector(PLUGIN_CHIP)) return null;
+    const label = attachmentLabelOf(card);
+    return label && accepts(label.subtitle)
+      ? { card: { card, ...label }, row: origin.row, messageId: origin.messageId }
+      : null;
+  }
   const message = element?.closest(USER_MESSAGE);
   const row = message?.closest(MESSAGE_ROW);
   const messageId = row?.getAttribute(MESSAGE_ID_ATTRIBUTE);
